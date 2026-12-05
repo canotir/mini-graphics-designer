@@ -75,6 +75,13 @@ class Sync(PageTest):
         self.start(schema=3)
         self.assertTrue(self.js('readOnly'))
 
+    def test_remote_write_without_view_keeps_view(self):
+        self.start()
+        self.js("setView(() => { V.grid = true; V.grid_px = 20; V.snap = {page: false, objects: false, grid: true}; })")
+        self.page.wait_for_function('!saveTimer && !saving')
+        self.js("__db.remote('gfx/drawing', {w: 400, h: 300, items: [], rev: 9, by: 'claude'})")
+        self.assertEqual(self.js('V'), {'grid': True, 'grid_px': 20, 'snap': {'page': False, 'objects': False, 'grid': True}})
+
 
 if __name__ == '__main__':
     unittest.main()

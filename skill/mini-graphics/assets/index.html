@@ -106,6 +106,11 @@
   .seg button { border: 0; background: var(--ed-panel); padding: 0 8px; min-height: calc(var(--ctl-h) - 2px); font-size: 13px; }
   .seg button + button { border-left: 1px solid var(--ed-line); }
   .seg button:hover { color: var(--ed-accent); }
+  .seg button[aria-pressed="true"] { background: var(--ed-accent-bg); color: var(--ed-accent); font-weight: 600; }
+  .refpt { flex: none; display: grid; grid-template-columns: repeat(3, 18px); gap: 3px; padding: 3px; border: 1px solid var(--ed-line); border-radius: 6px; width: max-content; }
+  .refpt button { width: 18px; height: 18px; padding: 0; border: 1px solid var(--ed-line); border-radius: 3px; background: var(--ed-panel); }
+  .refpt button[aria-pressed="true"] { background: var(--ed-accent); border-color: var(--ed-accent); }
+  .geo-head { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; }
   .tb-num { width: 64px; }
   .ed-scroll { flex: 1; overflow: auto; background: var(--ed-canvas); position: relative; }
   .ed-scroll.panning, .ed-scroll.panning * { cursor: grabbing !important; }
@@ -187,8 +192,15 @@
         <button type="button" data-z="+" title="Zoom in (Ctrl+wheel)" aria-label="Zoom in">+</button>
         <button type="button" data-z="fit" title="Fit the drawing">Fit</button>
       </span>
-      <button type="button" class="btn" id="grid-btn" aria-pressed="false" title="Show the grid and snap to it (G)">Grid</button>
+      <button type="button" class="btn" id="grid-btn" aria-pressed="false" title="Show the grid (G)">Show grid</button>
       <input type="number" class="tb-num" id="grid-size" step="any" value="10" aria-label="Grid step in drawing units" title="Grid step in drawing units">
+      <span class="meta">Snap</span>
+      <span class="seg snap-seg" id="snap" role="group" aria-label="Snap to">
+        <button type="button" data-snap="page" aria-pressed="false" title="Snap to the edges and the center of the drawing">Page</button>
+        <button type="button" data-snap="objects" aria-pressed="false" title="Snap to the edges and centers of other items">Objects</button>
+        <button type="button" data-snap="grid" aria-pressed="false" title="Snap to the grid">Grid</button>
+        <button type="button" data-snap="none" aria-pressed="false" title="No snapping">None</button>
+      </span>
       <span class="sep"></span>
       <button type="button" class="btn icon-btn" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled></button>
       <button type="button" class="btn icon-btn" id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled></button>
@@ -271,9 +283,11 @@ const DEFAULT_SW_PX = 2;                  // stroke width of new lines and paths
 // The DEFAULT_*, DUP_*, NUDGE_* and GRID_* values in px are changed to a round value in the drawing unit (fromPx).
 const SHAPE_FILL = '#4f8cf7';             // fill of new closed shapes
 const INK = '#1f2328';                    // stroke and text color of new items
+const SNAP_COLOR = '#d6198a';             // snap lines: the guide color of Mini UI Designer
 const DUP_OFFSET_PX = 10;                 // offset of a duplicate
 const NUDGE_PX = 1, NUDGE_BIG_PX = 10;    // arrow key steps
 const DEFAULT_GRID_PX = 10;               // grid step of a new drawing
+const SNAP_DIST_PX = 8;                   // screen distance at which an edge or center snaps to a page or item line
 const GRID_SHOW_MIN_PX = 4;               // smallest screen step at which the grid shows
 const FIT_PAD_PX = 40;                    // screen space around the drawing after Fit
 const TOAST_MS = 2500;
@@ -376,7 +390,8 @@ function emptyDrawing() { return { unit: 'px', ratio: 'free', w: DEFAULT_W_PX, h
 function cleanDrawing(raw) {
   const problems = [];
   const out = emptyDrawing();
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { problems.push('gfx/drawing is not an object.'); return { drawing: out, problems }; }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { problems.push('gfx/drawing is not an object.'); return { drawing: out, view: defaultView(), problems }; }
+  const view = cleanView(raw.view, problems);
   if (raw.unit === undefined || Object.hasOwn(UNITS, raw.unit)) out.unit = raw.unit || 'px'; else problems.push('Drawing: unknown unit, px used.');
   if (raw.ratio === undefined || Object.hasOwn(RATIOS, raw.ratio)) out.ratio = raw.ratio || 'free'; else problems.push('Drawing: unknown ratio, free used.');
   const u = out.unit, range = ' must be a number from ' + rnd(lim(SIZE_MIN_PX, u)) + ' to ' + rnd(lim(SIZE_MAX_PX, u)) + ' ' + u + '.';
@@ -386,13 +401,30 @@ function cleanDrawing(raw) {
   const rr = RATIOS[out.ratio];
   if (rr && Math.abs(Math.max(out.w, out.h) / Math.min(out.w, out.h) - rr) > RATIO_TOL * rr) problems.push('Drawing: the size does not match the ratio ' + out.ratio + '.');
   if (raw.bg === null || isColor(raw.bg)) out.bg = raw.bg; else if (raw.bg !== undefined) problems.push('Drawing: bg must be a hex color or null.');
-  for (const k of Object.keys(raw)) if (!['unit', 'ratio', 'w', 'h', 'bg', 'items', 'rev', 'by', 'at'].includes(k)) problems.push('Drawing: unknown field "' + k + '".');
+  for (const k of Object.keys(raw)) if (!['unit', 'ratio', 'w', 'h', 'bg', 'view', 'items', 'rev', 'by', 'at'].includes(k)) problems.push('Drawing: unknown field "' + k + '".');
   const items = Array.isArray(raw.items) ? raw.items : [];
   if (raw.items !== undefined && !Array.isArray(raw.items)) problems.push('Drawing: items must be an array.');
   const seen = new Set();
   items.slice(0, ITEMS_MAX).forEach((it, i) => { const c = cleanItem(it, i, seen, problems, out.unit); if (c) out.items.push(c); });
   if (items.length > ITEMS_MAX) problems.push('Drawing: more than ' + ITEMS_MAX + ' items. The rest is left out.');
-  return { drawing: out, problems };
+  return { drawing: out, view, problems };
+}
+
+// Returns null when the data has no view: then the page keeps its view (a writer such as Claude may leave it out).
+function cleanView(raw, problems) {
+  const v = defaultView();
+  if (raw === undefined) return null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { problems.push('Drawing: view must be an object.'); return v; }
+  if (typeof raw.grid === 'boolean') v.grid = raw.grid; else if (raw.grid !== undefined) problems.push('View: grid must be true or false.');
+  if (inLim(raw.grid_px, GRID_MIN_PX, SIZE_MAX_PX, 'px')) v.grid_px = rnd(raw.grid_px); else if (raw.grid_px !== undefined) problems.push('View: bad grid_px.');
+  if (raw.snap !== undefined) {
+    if (raw.snap && typeof raw.snap === 'object' && !Array.isArray(raw.snap)) {
+      for (const k of Object.keys(v.snap)) if (typeof raw.snap[k] === 'boolean') v.snap[k] = raw.snap[k]; else if (raw.snap[k] !== undefined) problems.push('View: snap.' + k + ' must be true or false.');
+      for (const k of Object.keys(raw.snap)) if (!Object.hasOwn(v.snap, k)) problems.push('View: unknown snap "' + k + '".');
+    } else problems.push('View: snap must be an object.');
+  }
+  for (const k of Object.keys(raw)) if (!['grid', 'grid_px', 'snap'].includes(k)) problems.push('View: unknown field "' + k + '".');
+  return v;
 }
 
 const ITEM_KEYS = {
@@ -575,7 +607,13 @@ let readOnly = false;
 let sel = [];                    // ids of the selected items
 let tool = 'select';
 let zoom = 1;
-let gridOn = false, gridStep = DEFAULT_GRID_PX, gridUnit = 'px';   // grid step in drawing units, and its unit
+// View settings of the drawing: saved with the drawing (field view), but not part of undo.
+// grid_px: the grid step in CSS px (real size), so that it stays right when the unit changes.
+const defaultView = () => ({ grid: false, grid_px: DEFAULT_GRID_PX, snap: { page: true, objects: true, grid: false } });
+let V = defaultView();
+const gridStep = () => rnd(V.grid_px / upx());   // grid step in drawing units
+let snapLines = { x: [], y: [] };   // page and item lines of the current snap, for the overlay
+let refPt = { fx: 0, fy: 0 };       // reference point of the Inspector: 0, 0.5 or 1 of the box width and height
 let undoStack = [], redoStack = [];
 let saveTimer = 0, lastWritten = null, schemaWritten = false;
 let drag = null;                 // the pointer action in progress
@@ -592,12 +630,21 @@ function newId(type) {
   for (let n = D.items.length + 1; ; n++) { const id = type + n; if (!used.has(id)) return id; }
 }
 
+// An edit must not make data that the validation drops or changes (for example a point beyond the limits):
+// such data would be lost at the next load. Then the edit is undone, and the user is told.
+function breaksLimits(before) {
+  const now = cleanDrawing(D).problems.length, old = cleanDrawing(JSON.parse(before)).problems.length;
+  if (now <= old) return false;
+  toast('Not done: the result is outside the limits of the drawing.');
+  return true;
+}
 // Edits from the panels and keys go through here: undo, save, render. Drags, undo and redo, and remote changes do the same steps themselves.
 function change(fn) {
   if (readOnly) { toast('Read-only: this page cannot change the drawing.'); return; }
   const before = JSON.stringify(D);
   fn();
   if (JSON.stringify(D) === before) { render(); return; }
+  if (breaksLimits(before)) { D = JSON.parse(before); sel = sel.filter(byId); render(); return; }
   pushUndo(before);
   scheduleSave();
   render();
@@ -669,7 +716,7 @@ async function save() {
   // Write the cleaned drawing: other clients and Claude then read the same data as this page.
   const c = cleanDrawing({ unit: D.unit, ratio: D.ratio, w: D.w, h: D.h, bg: D.bg, items: D.items });
   if (c.problems.length) { problems = c.problems; renderProblems(); }
-  const doc = { ...c.drawing, rev, by: 'user', at: nowUtc() };
+  const doc = { ...c.drawing, view: V, rev, by: 'user', at: nowUtc() };
   const text = JSON.stringify(c.drawing);
   ownTexts.add(text);
   try {
@@ -691,11 +738,15 @@ function onRemote(raw) {
   const text = JSON.stringify(r.drawing);
   if (isNum(raw.rev, 0, Number.MAX_SAFE_INTEGER)) rev = Math.max(rev, raw.rev);
   if (ownTexts.has(text)) { ownTexts.delete(text); return; }
-  if (text === JSON.stringify(D)) { lastWritten = text; problems = r.problems; renderProblems(); return; }
+  if (text === JSON.stringify(D)) {
+    lastWritten = text; problems = r.problems;
+    if (r.view && JSON.stringify(r.view) !== JSON.stringify(V) && !saveTimer && !saving) { V = r.view; render(); } else renderProblems();
+    return;
+  }
   const unsaved = !!saveTimer;
   clearTimeout(saveTimer); saveTimer = 0;
   undoStack.push(JSON.stringify(D)); if (undoStack.length > UNDO_MAX) undoStack.shift(); redoStack = [];
-  D = r.drawing; lastWritten = text; problems = r.problems;
+  D = r.drawing; if (r.view) V = r.view; lastWritten = text; problems = r.problems;
   sel = sel.filter(byId);
   const who = raw.by === 'claude' ? 'Claude' : 'Someone';
   toast(who + ' changed the drawing.' + (unsaved ? ' Your unsaved edit is in Undo.' : ' Undo restores the earlier version.'));
@@ -752,12 +803,14 @@ function layoutCanvas() {
   artBg.setAttribute('width', String(D.w)); artBg.setAttribute('height', String(D.h));
   artBg.setAttribute('fill', D.bg || 'url(#checker)');
   gridRect.setAttribute('width', String(D.w)); gridRect.setAttribute('height', String(D.h));
-  // A new unit (also by undo or a remote change) gets a new default grid step.
-  if (gridUnit !== D.unit) { gridUnit = D.unit; gridStep = fromPx(DEFAULT_GRID_PX); }
-  const gs = $('#grid-size'); gs.min = String(rnd(lim(GRID_MIN_PX))); if (document.activeElement !== gs) gs.value = String(gridStep);
-  gridPat.setAttribute('width', String(gridStep)); gridPat.setAttribute('height', String(gridStep));
-  gridLine.setAttribute('d', 'M' + gridStep + ' 0H0V' + gridStep);
-  gGrid.style.display = gridOn && gridStep * spu() >= GRID_SHOW_MIN_PX ? '' : 'none';
+  const gst = gridStep();
+  const gs = $('#grid-size'); gs.min = String(rnd(lim(GRID_MIN_PX))); if (document.activeElement !== gs) gs.value = String(gst);
+  gridPat.setAttribute('width', String(gst)); gridPat.setAttribute('height', String(gst));
+  gridLine.setAttribute('d', 'M' + gst + ' 0H0V' + gst);
+  gGrid.style.display = V.grid && gst * spu() >= GRID_SHOW_MIN_PX ? '' : 'none';
+  $('#grid-btn').setAttribute('aria-pressed', String(V.grid));
+  const anySnap = Object.values(V.snap).some(Boolean);
+  for (const b of document.querySelectorAll('#snap [data-snap]')) b.setAttribute('aria-pressed', String(b.dataset.snap === 'none' ? !anySnap : V.snap[b.dataset.snap]));
   $('#zoom-val').textContent = (zoom >= ZOOM_ROUND_MIN ? Math.round(zoom * 100) : +(zoom * 100).toPrecision(2)) + '%';
 }
 
@@ -801,6 +854,11 @@ function renderOverlay() {
       gOver.appendChild(svgEl('rect', { class: 'hnd', 'data-h': k, x: b.x + b.w * fx - s / 2, y: b.y + b.h * fy - s / 2, width: s, height: s, fill: '#ffffff', stroke: '#1660e8', 'stroke-width': px }));
     }
   }
+  // The page and item lines of the current snap.
+  const m = MARGIN_PX / spu();
+  if (!drag && !draft) snapLines = { x: [], y: [] };   // lines show only during a drag or a path in progress
+  for (const x of snapLines.x) gOver.appendChild(svgEl('line', { x1: x, x2: x, y1: -m, y2: D.h + m, stroke: SNAP_COLOR, 'stroke-width': px, 'pointer-events': 'none' }));
+  for (const y of snapLines.y) gOver.appendChild(svgEl('line', { y1: y, y2: y, x1: -m, x2: D.w + m, stroke: SNAP_COLOR, 'stroke-width': px, 'pointer-events': 'none' }));
   // The rubber band of a draw drag, and the path in progress.
   if (drag && drag.kind === 'draw' && drag.temp) {
     const e = shapeEl(drag.temp); e.setAttribute('pointer-events', 'none'); e.setAttribute('opacity', String(PREVIEW_OPACITY)); gOver.appendChild(e);
@@ -832,8 +890,53 @@ function toDoc(ev) {
   const st = DECIMAL ** Math.floor(Math.log10(1 / spu()));
   return { x: rnd(Math.round(q.x / st) * st), y: rnd(Math.round(q.y / st) * st) };
 }
-const snapV = v => gridOn ? rnd(Math.round(v / gridStep) * gridStep) : rnd(v);
-const snapP = p => ({ x: snapV(p.x), y: snapV(p.y) });
+// Snapping. Page and item lines snap when they are nearer than SNAP_DIST_PX on the screen; the nearest wins.
+// Without such a line, grid snapping (when on) always rounds to the grid.
+function snapTargets(exclude) {
+  // A drag computes the targets once: bboxOf of all items on each pointer move is slow for large drawings.
+  const key = [...exclude].sort().join(' ');
+  if (drag && drag.targets && drag.targetsKey === key) return drag.targets;
+  const xs = [], ys = [];
+  if (V.snap.page) { xs.push(0, D.w / 2, D.w); ys.push(0, D.h / 2, D.h); }
+  if (V.snap.objects) {
+    for (const it of D.items) {
+      if (it.hidden || exclude.has(it.id)) continue;
+      const b = bboxOf(it);
+      xs.push(b.x, b.x + b.w / 2, b.x + b.w); ys.push(b.y, b.y + b.h / 2, b.y + b.h);
+    }
+  }
+  if (drag) { drag.targets = { xs, ys }; drag.targetsKey = key; }
+  return { xs, ys };
+}
+// vals: the coordinates on one axis that can snap (edges and center); the first one snaps to the grid.
+// Returns the offset to add and the line that snapped (or null).
+function snapAxis(vals, targets) {
+  let best = null;
+  const tol = SNAP_DIST_PX / spu();
+  for (const v of vals) for (const t of targets) {
+    const d = t - v;
+    if (Math.abs(d) <= tol && (!best || Math.abs(d) < Math.abs(best.d))) best = { d, line: t };
+  }
+  if (best) return best;
+  if (V.snap.grid) { const g = gridStep(); return { d: Math.round(vals[0] / g) * g - vals[0], line: null }; }
+  return { d: 0, line: null };
+}
+// axes: which axes snap ('xy', 'x' or 'y'). A side handle uses one axis only.
+function snapPoint(p, exclude = new Set(), axes = 'xy') {
+  const t = snapTargets(exclude), none = { d: 0, line: null };
+  const sx = axes.includes('x') ? snapAxis([p.x], t.xs) : none, sy = axes.includes('y') ? snapAxis([p.y], t.ys) : none;
+  snapLines = { x: sx.line === null ? [] : [sx.line], y: sy.line === null ? [] : [sy.line] };
+  return { x: rnd(p.x + sx.d), y: rnd(p.y + sy.d) };
+}
+// Snaps a box that moves by dx, dy. Returns the corrected dx, dy. An axis that Shift locks does not snap.
+function snapBox(b, dx, dy, exclude, lockX, lockY) {
+  const t = snapTargets(exclude);
+  const x = b.x + dx, y = b.y + dy;
+  const sx = lockX ? { d: 0, line: null } : snapAxis([x, x + b.w / 2, x + b.w], t.xs);
+  const sy = lockY ? { d: 0, line: null } : snapAxis([y, y + b.h / 2, y + b.h], t.ys);
+  snapLines = { x: sx.line === null ? [] : [sx.line], y: sy.line === null ? [] : [sy.line] };
+  return { dx: rnd(dx + sx.d), dy: rnd(dy + sy.d) };
+}
 
 let spaceDown = false;
 function onDown(ev) {
@@ -855,11 +958,11 @@ function onDown(ev) {
       if (!sel.includes(id)) sel = [id];
       if (readOnly) { render(); return; }
       const movable = selItems().filter(it => !it.locked);
-      drag = { kind: 'move', start: p, orig: movable.map(it => JSON.parse(JSON.stringify(it))), before: JSON.stringify(D), moved: false };
+      drag = { kind: 'move', start: p, orig: movable.map(it => JSON.parse(JSON.stringify(it))), box: unionBox(movable.map(bboxOf)), before: JSON.stringify(D), moved: false };
       render();
     }
   } else if (tool === 'path') {
-    const q = snapP(p);
+    const q = snapPoint(p);
     if (!draft) draft = { pts: [[q.x, q.y]] };
     else {
       const f = draft.pts[0];
@@ -871,7 +974,7 @@ function onDown(ev) {
     renderOverlay();
     return;
   } else if (tool === 'text') {
-    const q = snapP(p);
+    const q = snapPoint(p);
     editText('', text => {
       const it = { id: newId('text'), type: 'text', x: q.x, y: q.y, text, size: fromPx(DEFAULT_TEXT_PX), font: 'sans', weight: 'normal', anchor: 'start', ...defaultsFor('text'), opacity: 1 };
       change(() => { D.items.push(it); sel = [it.id]; });
@@ -879,7 +982,7 @@ function onDown(ev) {
     });
     return;
   } else {
-    drag = { kind: 'draw', start: snapP(p), temp: null };
+    drag = { kind: 'draw', start: snapPoint(p), temp: null };
   }
   art.setPointerCapture(ev.pointerId);
 }
@@ -887,22 +990,25 @@ function onDown(ev) {
 function onMove(ev) {
   if (drag && drag.kind === 'pan') { scroll.scrollLeft = drag.sl - (ev.clientX - drag.cx); scroll.scrollTop = drag.st - (ev.clientY - drag.cy); return; }
   const p = toDoc(ev);
-  if (draft) { hover = snapP(p); renderOverlay(); }
+  if (draft) { hover = snapPoint(p); renderOverlay(); }
   if (!drag) return;
   if (drag.kind === 'move') {
     let dx = p.x - drag.start.x, dy = p.y - drag.start.y;
     if (!drag.moved && Math.hypot(dx, dy) * spu() < CLICK_SIZE_PX) return;
     drag.moved = true;
-    if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }   // move on one axis
-    if (gridOn) { dx = snapV(dx); dy = snapV(dy); }
+    let lockX = false, lockY = false;
+    if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) { dy = 0; lockY = true; } else { dx = 0; lockX = true; } }   // move on one axis
+    if (drag.box) ({ dx, dy } = snapBox(drag.box, dx, dy, new Set(drag.orig.map(o => o.id)), lockX, lockY));
     for (const o of drag.orig) { const it = byId(o.id); if (!it) continue; Object.assign(it, JSON.parse(JSON.stringify(o))); moveItem(it, dx, dy); }
     renderShapes(); renderOverlay();
   } else if (drag.kind === 'resize') {
-    const it = byId(drag.orig.id), ob = drag.ob, q = snapP(p);
+    const axes = (/[ew]/.test(drag.h) ? 'x' : '') + (/[ns]/.test(drag.h) ? 'y' : '');
+    const it = byId(drag.orig.id), ob = drag.ob, q = snapPoint(p, new Set([drag.orig.id]), axes);
     let x0 = ob.x, y0 = ob.y, x1 = ob.x + ob.w, y1 = ob.y + ob.h;
     if (drag.h.includes('w')) x0 = q.x; if (drag.h.includes('e')) x1 = q.x;
     if (drag.h.includes('n')) y0 = q.y; if (drag.h.includes('s')) y1 = q.y;
-    if (ev.shiftKey && ob.w && ob.h && drag.h.length === 2) {   // keep the aspect ratio
+    if (ev.shiftKey && ob.w && ob.h && drag.h.length === 2) {   // keep the aspect ratio; the snap line no longer applies
+      snapLines = { x: [], y: [] };
       const s = Math.max(Math.abs(x1 - x0) / ob.w, Math.abs(y1 - y0) / ob.h);
       const nw = ob.w * s * Math.sign(x1 - x0 || 1), nh = ob.h * s * Math.sign(y1 - y0 || 1);
       if (drag.h.includes('w')) x0 = x1 - nw; else x1 = x0 + nw;
@@ -911,8 +1017,9 @@ function onMove(ev) {
     scaleItem(it, drag.orig, ob, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
     renderShapes(); renderOverlay();
   } else if (drag.kind === 'draw') {
-    const q = snapP(p), s = drag.start;
+    const q = snapPoint(p), s = drag.start;
     let x1 = q.x, y1 = q.y;
+    if (ev.shiftKey) snapLines = { x: [], y: [] };   // the Shift shape no longer ends on the snap line
     if (ev.shiftKey && tool !== 'line') { const m = Math.max(Math.abs(x1 - s.x), Math.abs(y1 - s.y)); x1 = s.x + m * Math.sign(x1 - s.x || 1); y1 = s.y + m * Math.sign(y1 - s.y || 1); }
     if (ev.shiftKey && tool === 'line') {   // 45° steps
       const a = Math.round(Math.atan2(y1 - s.y, x1 - s.x) / (Math.PI / 4)) * (Math.PI / 4), r = Math.hypot(x1 - s.x, y1 - s.y);
@@ -926,10 +1033,11 @@ function onMove(ev) {
 function onUp(ev) {
   if (!drag) return;
   const d = drag; drag = null;
+  snapLines = { x: [], y: [] };
   try { art.releasePointerCapture(ev.pointerId); } catch (e) { /* no capture */ }
   if (d.kind === 'pan') { scroll.classList.remove('panning'); releaseHeld(); return; }
   if (d.kind === 'move' || d.kind === 'resize') {
-    if (JSON.stringify(D) !== d.before) { pushUndo(d.before); scheduleSave(); }
+    if (JSON.stringify(D) !== d.before) { if (breaksLimits(d.before)) { D = JSON.parse(d.before); sel = sel.filter(byId); } else { pushUndo(d.before); scheduleSave(); } }
     render();
     releaseHeld();
   } else if (d.kind === 'draw') {
@@ -1051,6 +1159,7 @@ function setUnit(u) {
     for (const k of ['x', 'y', 'w', 'h', 'rx', 'x1', 'y1', 'x2', 'y2', 'size', 'sw']) if (typeof it[k] === 'number') it[k] = cv(it[k]);
     if (it.pts) it.pts = it.pts.map(([x, y]) => [cv(x), cv(y)]);
   }
+  V.grid_px = rnd(fromPx(DEFAULT_GRID_PX, u) * UNITS[u]);   // a unit change sets a round grid step in the new unit
   D.unit = u;
 }
 // The drawing keeps its unit; a px drawing takes the unit of the paper. The orientation stays.
@@ -1113,7 +1222,7 @@ function renderInspect() {
     return;
   }
   if (items.length > 1) {
-    pane.append(h('div', { class: 'insp-name', text: items.length + ' items' }),
+    pane.append(h('div', { class: 'insp-name', text: items.length + ' items' }), geometryBlock(items),
       h('div', { class: 'grp', text: 'Arrange' }), arrangeActs(),
       h('div', { class: 'grp', text: 'Align' }), alignActs());
     return;
@@ -1124,17 +1233,14 @@ function renderInspect() {
   nameIn.addEventListener('change', () => change(() => { const x = byId(id); if (nameIn.value) x.name = nameIn.value; else delete x.name; }));
   pane.append(h('div', { class: 'fgrid one' }, h('label', { class: 'fld' }, 'Name', nameIn)));
 
-  pane.append(h('div', { class: 'grp', text: 'Geometry (' + D.unit + ')' }));
+  pane.append(geometryBlock([it]));
   const g = h('div', { class: 'fgrid' });
   const C = rnd(lim(COORD_MAX_PX));
   const nf = (k, label, min = -C) => g.append(numField(label, it[k], v => setProp(id, k, v), { min, max: C }));
-  if (it.type === 'rect' || it.type === 'ellipse') { nf('x', 'X'); nf('y', 'Y'); nf('w', 'Width', 0); nf('h', 'Height', 0); if (it.type === 'rect') nf('rx', 'Corner radius', 0); }
+  if (it.type === 'rect') nf('rx', 'Corner radius', 0);
   if (it.type === 'line') { nf('x1', 'X1'); nf('y1', 'Y1'); nf('x2', 'X2'); nf('y2', 'Y2'); }
-  if (it.type === 'text') { nf('x', 'X (anchor)'); nf('y', 'Y (base line)'); }
+  if (it.type === 'text') { nf('x', 'Anchor X'); nf('y', 'Base line Y'); }
   if (it.type === 'path') {
-    const b = bboxOf(it);
-    g.append(numField('X', rnd(b.x), v => change(() => moveItem(byId(id), v - b.x, 0)), { min: -C, max: C }),
-      numField('Y', rnd(b.y), v => change(() => moveItem(byId(id), 0, v - b.y)), { min: -C, max: C }));
     const cl = h('input', { type: 'checkbox', checked: it.closed, disabled: readOnly });
     cl.addEventListener('change', () => setProp(id, 'closed', cl.checked));
     g.append(h('div', { class: 'fld' }, it.pts.length + ' points', h('span', { class: 'clr' }, h('label', {}, cl, 'closed'))));
@@ -1165,6 +1271,47 @@ function renderInspect() {
       numField('Stroke width (' + D.unit + ')', it.sw, v => setProp(id, 'sw', v), { min: 0, max: rnd(lim(STROKE_MAX_PX)) }),
       numField('Opacity (0–1)', it.opacity, v => setProp(id, 'opacity', v), { min: 0, max: 1, step: '0.05' })));
   pane.append(h('div', { class: 'grp', text: 'Arrange' }), arrangeActs());
+}
+
+// X, Y, W and H of the box of the items, at the reference point (3 x 3 choice). The values are in the drawing unit.
+// A new X or Y moves the items. A new W or H scales them; the reference point stays.
+function geometryBlock(items) {
+  // Locked items do not move or scale, so the box holds only the movable items.
+  const box = unionBox(items.filter(it => !it.locked).map(bboxOf));
+  const wrap = h('div', {});
+  const pick = h('div', { class: 'refpt', role: 'group', 'aria-label': 'Reference point' });
+  const names = [['top', 0], ['middle', 0.5], ['bottom', 1]], cols = [['left', 0], ['center', 0.5], ['right', 1]];
+  for (const [rn, fy] of names) for (const [cn, fx] of cols) {
+    pick.append(h('button', { type: 'button', 'aria-label': 'Reference point ' + rn + ' ' + cn, title: rn + ' ' + cn,
+      'aria-pressed': String(refPt.fx === fx && refPt.fy === fy), onclick: () => { refPt = { fx, fy }; renderPanel(); } }));
+  }
+  wrap.append(h('div', { class: 'grp', text: 'Geometry (' + D.unit + ')' }), h('div', { class: 'geo-head' }, pick, h('span', { class: 'hint', text: 'Reference point of X and Y. W and H change around it.' })));
+  if (!box) { wrap.append(h('p', { class: 'hint', text: 'Locked: unlock the item in Layers to change its geometry.' })); return wrap; }
+  const C = rnd(lim(COORD_MAX_PX));
+  const rx = box.x + box.w * refPt.fx, ry = box.y + box.h * refPt.fy;
+  const movable = () => items.map(it => byId(it.id)).filter(it => it && !it.locked);
+  const scalable = items.some(it => it.type !== 'text' && !it.locked);
+  const scale = (nw, nh) => change(() => {
+    const nb = { x: rx - nw * refPt.fx, y: ry - nh * refPt.fy, w: nw, h: nh };
+    for (const it of movable()) {
+      const orig = JSON.parse(JSON.stringify(it));
+      if (it.type === 'text') {   // text keeps its size: only its reference position follows the box
+        const b = bboxOf(it), sx = box.w ? nw / box.w : 1, sy = box.h ? nh / box.h : 1;
+        moveItem(it, nb.x + (b.x - box.x) * sx - b.x, nb.y + (b.y - box.y) * sy - b.y);
+      } else scaleItem(it, orig, box, nb);
+    }
+  });
+  // A size of 0 would put all items on one line, and the field would then be off: so the minimum is above 0.
+  const mn = rnd(lim(SIZE_MIN_PX));
+  const fw = numField('W', rnd(box.w), v => scale(v, box.h), { min: mn, max: C });
+  const fh = numField('H', rnd(box.h), v => scale(box.w, v), { min: mn, max: C });
+  if (!scalable || box.w === 0) fw.querySelector('input').disabled = true;
+  if (!scalable || box.h === 0) fh.querySelector('input').disabled = true;
+  wrap.append(h('div', { class: 'fgrid' },
+    numField('X', rnd(rx), v => change(() => { for (const it of movable()) moveItem(it, v - rx, 0); }), { min: -C, max: C }),
+    numField('Y', rnd(ry), v => change(() => { for (const it of movable()) moveItem(it, 0, v - ry); }), { min: -C, max: C }),
+    fw, fh));
+  return wrap;
 }
 
 function arrangeActs() {
@@ -1290,7 +1437,7 @@ function openKeys() {
   const rows = [['V R E L P T', 'Tools: select, rectangle, ellipse, line, path, text'], ['Shift+drag', 'Square, circle, 45° line, move on one axis, keep ratio'],
     ['Space+drag, middle drag', 'Pan'], ['Ctrl+wheel, Ctrl + / −, Ctrl+0', 'Zoom, fit'], ['Arrows, Shift+arrows', 'Move a small step, a large step (1 px, 10 px as a round value in the drawing unit)'],
     ['Del, Backspace', 'Delete the selection'], ['Ctrl+D', 'Duplicate'], ['Ctrl+A', 'Select all'], ['Ctrl+] [ (+Shift)', 'Forward, backward (front, back)'],
-    ['Ctrl+Z, Ctrl+Shift+Z', 'Undo, redo'], ['G', 'Grid and snap'], ['Enter, double-click', 'Finish a path; edit a text'], ['Esc', 'Cancel, clear the selection']];
+    ['Ctrl+Z, Ctrl+Shift+Z', 'Undo, redo'], ['G', 'Show or hide the grid'], ['Enter, double-click', 'Finish a path; edit a text'], ['Esc', 'Cancel, clear the selection']];
   openDlg('Keyboard shortcuts', h('div', { class: 'keys-grid' }, ...rows.flatMap(([k, t]) => [h('kbd', { text: k }), h('span', { text: t })])),
     [h('button', { type: 'button', class: 'btn primary', onclick: closeDlg }, 'Close')]);
 }
@@ -1329,11 +1476,12 @@ function onKey(ev) {
     return;
   }
   if (k === '?') { openKeys(); return; }
-  if (k === 'g' || k === 'G') { toggleGrid(); return; }
+  if (k === 'g' || k === 'G') { setView(() => { V.grid = !V.grid; }); return; }
   const tl = TOOLS.find(x => x.key === k.toUpperCase());
   if (tl) setTool(tl.id);
 }
-function toggleGrid() { gridOn = !gridOn; $('#grid-btn').setAttribute('aria-pressed', String(gridOn)); render(); }
+// View changes are saved but not part of undo. In read-only mode they stay in this page.
+function setView(fn) { fn(); if (!readOnly) scheduleSave(); render(); }
 
 // ================================================================ start
 
@@ -1357,8 +1505,12 @@ function buildChrome() {
     $('#swatches').append(b);
   }
   for (const b of document.querySelectorAll('[data-z]')) b.addEventListener('click', () => { const z = b.dataset.z; if (z === '+') zoomStep(1); else if (z === '-') zoomStep(-1); else if (z === 'fit') zoomFit(); else setZoom(1); });
-  $('#grid-btn').addEventListener('click', toggleGrid);
-  $('#grid-size').addEventListener('change', ev => { const v = Number(ev.target.value); if (inLim(v, GRID_MIN_PX, SIZE_MAX_PX, D.unit)) { gridStep = rnd(v); render(); } else ev.target.value = String(gridStep); });
+  $('#grid-btn').addEventListener('click', () => setView(() => { V.grid = !V.grid; }));
+  for (const b of document.querySelectorAll('#snap [data-snap]')) b.addEventListener('click', () => setView(() => {
+    const k = b.dataset.snap;
+    if (k === 'none') for (const n of Object.keys(V.snap)) V.snap[n] = false; else V.snap[k] = !V.snap[k];
+  }));
+  $('#grid-size').addEventListener('change', ev => { const v = Number(ev.target.value); if (inLim(v, GRID_MIN_PX, SIZE_MAX_PX, D.unit)) setView(() => { V.grid_px = rnd(v * upx()); }); else ev.target.value = String(gridStep()); });
   $('#export-open').addEventListener('click', openExport);
   $('#keys-open').addEventListener('click', openKeys);
   $('#dlg-x').addEventListener('click', closeDlg);
@@ -1386,7 +1538,7 @@ async function start() {
       }
     }
     const raw = await store.get(DOC_PATH);
-    if (raw !== null) { const r = cleanDrawing(raw); D = r.drawing; problems = r.problems; lastWritten = JSON.stringify(D); if (isNum(raw.rev, 0, Number.MAX_SAFE_INTEGER)) rev = raw.rev; }
+    if (raw !== null) { const r = cleanDrawing(raw); D = r.drawing; if (r.view) V = r.view; problems = r.problems; lastWritten = JSON.stringify(D); if (isNum(raw.rev, 0, Number.MAX_SAFE_INTEGER)) rev = raw.rev; }
     setStatus(raw === null ? 'New drawing.' : 'Loaded.');
   } catch (e) {
     readOnly = true;

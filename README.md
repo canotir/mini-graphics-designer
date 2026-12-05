@@ -33,6 +33,7 @@ Approved by the owner on 2026-12-05.
 | `gfx/drawing` | `{ "unit": "mm", "ratio": "A", "w": 297, "h": 210, "bg": "#ffffff" or null, "items": [...], "rev": 1, "by": "user" or "claude", "at": "<ISO 8601 UTC>" }` |
 
 - `unit`: `px`, `mm`, `cm`, `m`, `in` or `ft` (default `px`, as in version 1). All lengths of the drawing and its items are in this unit (1 SVG user unit = 1 drawing unit). CSS defines 1 in = 96 px.
+- `view` (optional): view settings, not part of undo: `{ "grid": true, "grid_px": 37.8, "snap": { "page": true, "objects": true, "grid": false } }`. `grid` shows the grid. `grid_px` is the grid step in CSS px (real size); a unit change sets a round step in the new unit. `snap` selects the snap targets. Page and item lines snap at 8 screen px or less, and they win over the grid; without such a line, grid snapping rounds to the grid. A write without `view` (for example by Claude) keeps the view of the page. The view is shared by all who edit the drawing. An older 0.1.0-dev page shows `view` as an unknown field (the data model is not released yet, so the version stays 2).
 - `ratio`: the lock of long side to short side: `free`, `1:1`, `4:3`, `3:2`, `16:9` or `A` (√2, ISO 216).
 - The SVG export writes `width` and `height` with the unit; SVG has no m and ft, so the export uses mm and in for them.
 - Limits are in real size, so they are the same in all units: drawing width and height 0.1 to 400 000 px (about 105 m), coordinates up to 4 000 000 px. Numbers keep 14 significant digits.

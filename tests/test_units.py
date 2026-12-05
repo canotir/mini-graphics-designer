@@ -19,8 +19,7 @@ class Units(PageTest):
     def set_field(self, label, value):
         f = self.drawing_field(label)
         f.fill(str(value))
-        f.press('Enter')
-        f.dispatch_event('change')
+        f.press('Tab')   # as a user: the blur sends the change event
 
     def test_unit_change_keeps_real_size(self):
         self.js("change(() => { D.items.push(%s); })" % RECT)
@@ -116,12 +115,13 @@ class Units(PageTest):
         for k in ('x', 'y', 'w', 'h'):
             self.assertAlmostEqual(it[k] * 10, round(it[k] * 10), places=9)   # 0.1 mm steps at 100 %
 
-    def test_grid_step_follows_unit_also_on_undo(self):
-        self.assertEqual(self.js('gridStep'), 10)
+    def test_grid_step_keeps_real_size(self):
+        self.assertEqual(self.js('gridStep()'), 10)
         self.drawing_field('Unit').select_option('mm')
-        self.assertEqual(self.js('gridStep'), 2)   # 10 px = 2.6 mm, made round
-        self.page.keyboard.press('Control+z')
-        self.assertEqual((self.js('D.unit'), self.js('gridStep')), ('px', 10))
+        self.assertEqual(self.js('gridStep()'), 2)   # 10 px = 2.6 mm, made round
+        self.page.keyboard.press('Control+z')   # the grid is a view setting: undo keeps 2 mm
+        self.assertEqual(self.js('D.unit'), 'px')
+        self.assertAlmostEqual(self.js('gridStep()'), 2 * 96 / MM_PER_IN, places=9)
 
     def test_large_drawing_fits(self):
         self.js("change(() => { setUnit('m'); D.w = 100; D.h = 50; }); zoomFit()")
