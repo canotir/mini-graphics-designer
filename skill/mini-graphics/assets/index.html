@@ -99,11 +99,13 @@
   .layer { display: flex; align-items: center; gap: 2px; border-radius: 4px; }
   .layer.is-sel { background: var(--ed-accent-bg); box-shadow: inset 2px 0 0 var(--ed-accent); }
   .layer .row-btn { flex: 1; text-align: left; border: 0; background: none; padding: 3px 6px; min-height: 26px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; gap: 6px; align-items: center; }
+  .layer .row-btn { touch-action: none; }   /* a touch drag on a row moves the layer; it does not scroll the list */
   .layer .row-btn .lt { color: var(--ed-muted); }
   .layer.is-hidden .row-btn { opacity: .45; }
   .lyr { border: 0; background: none; width: 0; height: 24px; padding: 0; overflow: hidden; display: grid; place-items: center; color: var(--ed-muted); }
   .layer:hover .lyr, .layer:focus-within .lyr, .lyr[aria-pressed="true"] { width: 26px; }
   .lyr[aria-pressed="true"] { color: var(--ed-accent); }
+  #drop-line { position: fixed; display: none; height: 3px; background: var(--ed-pin); pointer-events: none; z-index: 50; border-radius: 2px; }   /* as in Mini UI Designer */
   .lyr svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .empty-state b { display: block; font-size: 13px; margin-bottom: 4px; }
   #problems { list-style: none; margin: 0; padding: 0; }
@@ -233,6 +235,7 @@
 </header>
 <div id="ro-banner" role="alert" hidden></div>
 <div id="toast" role="status" hidden></div>
+<div id="drop-line"></div>
 <div id="guide-tip" hidden></div>
 <div id="marquee" hidden></div>
 
@@ -368,6 +371,7 @@ const HANDLE_PX = 8;                      // screen size of a resize handle
 const HIT_STROKE_PX = 12;                 // screen width of the invisible hit line of thin shapes
 const CLOSE_DIST_PX = 8;                  // screen distance to the first point that closes a path
 const CLICK_SIZE_PX = 3;                  // a drag smaller than this is a click
+const LAYER_DRAG_PX = 4;                  // vertical travel before a press on a layer row becomes a drag (as in Mini UI Designer)
 const DEFAULT_BOX_PX = 100;               // size of a shape made with a click
 const DEFAULT_W_PX = 800, DEFAULT_H_PX = 600;  // size of a new drawing
 const DEFAULT_TEXT_PX = 24;               // font size of new text
@@ -1048,7 +1052,7 @@ function buildCanvas() {
   art.addEventListener('pointermove', onMove);
   art.addEventListener('pointerup', onUp);
   art.addEventListener('pointercancel', ev => {
-    if (otherPointer(ev)) return;
+    if (otherPointer(ev) || (drag && drag.kind === 'layer')) return;   // a layer row drag has its own listeners
     if (drag && drag.kind === 'guide') cancelGuideDrag(); else if (drag && drag.kind === 'pencil') cancelPencil();
     else if (drag && ['move', 'resize', 'rotate', 'pivot'].includes(drag.kind)) cancelEditDrag(); else onUp(ev);
   });
@@ -1419,7 +1423,7 @@ function onDown(ev) {
 const otherPointer = ev => drag && drag.pointerId !== undefined && ev.pointerId !== drag.pointerId;
 
 function onMove(ev) {
-  if (otherPointer(ev)) return;
+  if (otherPointer(ev) || (drag && drag.kind === 'layer')) return;
   if (drag && drag.kind === 'pan') { scroll.scrollLeft = drag.sl - (ev.clientX - drag.cx); scroll.scrollTop = drag.st - (ev.clientY - drag.cy); return; }
   const p = toDoc(ev);
   if (draft) { hover = snapPoint(p); renderOverlay(); }
@@ -1520,7 +1524,7 @@ function onMove(ev) {
 }
 
 function onUp(ev) {
-  if (!drag || otherPointer(ev)) return;
+  if (!drag || otherPointer(ev) || drag.kind === 'layer') return;
   const d = drag; drag = null;
   snapLines = { x: [], y: [] };
   document.body.classList.remove('dragging');
@@ -2139,18 +2143,93 @@ function align(mode) {
 }
 
 function renderLayers() {
-  const pane = $('#pane-layers'); pane.replaceChildren();
+  const pane = $('#pane-layers');
+  // A keyboard move (Alt+Up or Down) builds the rows again: the focus stays on the row of the same item.
+  const fa = document.activeElement, focusId = fa && pane.contains(fa) && fa.classList.contains('row-btn') ? fa.closest('.layer').dataset.id : null;
+  pane.replaceChildren();
   if (!D.items.length) { pane.append(h('div', { class: 'empty-state' }, h('b', { text: 'No items.' }), h('span', { class: 'hint', text: 'Draw with the tools on the right.' }))); return; }
-  pane.append(h('p', { class: 'hint', text: 'Top of the list = front. Shift+click: add to the selection.' }));
+  pane.append(h('p', { class: 'hint', text: 'Top of the list = front. Shift+click: add to the selection.' + (readOnly ? '' : ' Drag a row to change the order.') }));
   for (const it of [...D.items].reverse()) {
-    const row = h('div', { class: 'layer' + (sel.includes(it.id) ? ' is-sel' : '') + (it.hidden ? ' is-hidden' : '') });
+    const row = h('div', { class: 'layer' + (sel.includes(it.id) ? ' is-sel' : '') + (it.hidden ? ' is-hidden' : ''), 'data-id': it.id });
     const vis = h('button', { type: 'button', class: 'lyr', 'aria-pressed': String(!!it.hidden), 'aria-label': (it.hidden ? 'Show ' : 'Hide ') + (it.name || it.id), title: it.hidden ? 'Show' : 'Hide', disabled: readOnly, onclick: () => setFlag(it.id, 'hidden') }, icon('eye'));
     const lock = h('button', { type: 'button', class: 'lyr', 'aria-pressed': String(!!it.locked), 'aria-label': (it.locked ? 'Unlock ' : 'Lock ') + (it.name || it.id), title: it.locked ? 'Unlock' : 'Lock', disabled: readOnly, onclick: () => setFlag(it.id, 'locked') }, icon('lock'));
-    const btn = h('button', { type: 'button', class: 'row-btn', 'aria-current': String(sel.includes(it.id)) }, icon(it.type), h('span', { text: it.name || it.id }), h('span', { class: 'lt', text: it.type }));
-    btn.addEventListener('click', ev => { sel = ev.shiftKey ? (sel.includes(it.id) ? sel.filter(s => s !== it.id) : [...sel, it.id]) : [it.id]; render(); });
+    const btn = h('button', { type: 'button', class: 'row-btn', 'aria-current': String(sel.includes(it.id)),
+      title: readOnly ? 'Click: select. Shift+click: add to the selection.' : 'Click: select. Shift+click: add to the selection. Drag, Alt+Up, Alt+Down: move in the stack (also ' + MOD + '+] [).' },
+      icon(it.type), h('span', { text: it.name || it.id }), h('span', { class: 'lt', text: it.type }));
+    btn.addEventListener('click', ev => {
+      if (layerDragEnd) return;   // the release of a row drag is not a click
+      sel = ev.shiftKey ? (sel.includes(it.id) ? sel.filter(s => s !== it.id) : [...sel, it.id]) : [it.id]; render();
+    });
+    btn.addEventListener('pointerdown', ev => startLayerDrag(ev, it.id));
     row.append(btn, vis, lock);
     pane.append(row);
   }
+  if (focusId) { const b = pane.querySelector('.layer[data-id="' + CSS.escape(focusId) + '"] .row-btn'); if (b) b.focus(); }
+}
+
+// Drag a layer row to change the stack order (as in Mini UI Designer). A line shows the new place.
+// When the row is selected, all selected items move, in their order. Locked items move too:
+// a lock stops changes on the canvas, not in the list (as in Mini UI Designer).
+let layerDragEnd = false;   // true from the release of a row drag until its click event is gone
+function startLayerDrag(ev, id) {
+  if (ev.button !== 0 || readOnly || drag) return;
+  drag = { kind: 'layer', id, y0: ev.clientY, active: false, gap: null, pointerId: ev.pointerId };   // a remote change waits (onRemote)
+  const d = drag;
+  const line = $('#drop-line');
+  const hide = () => { line.style.display = 'none'; document.body.classList.remove('dragging'); };
+  const off = () => {
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', cancel); window.removeEventListener('pointerdown', down, true);
+    hide();
+  };
+  // Esc keeps the release listener: the click of that release must not select a row.
+  // A pointer cancel sends no click, so then all listeners go.
+  const stop = all => {
+    if (drag === d) drag = null;
+    d.cancelled = true;
+    if (all) off(); else hide();
+    releaseHeld();
+  };
+  const move = e => {
+    if (e.pointerId !== d.pointerId || d.cancelled) return;
+    if (!d.active) { if (Math.abs(e.clientY - d.y0) < LAYER_DRAG_PX) return; d.active = true; document.body.classList.add('dragging'); }
+    const ids = layerDragIds(d.id), list = [...D.items].reverse().map(it => it.id);   // the list order: front first
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const over = el && el.closest && el.closest('#pane-layers .layer');
+    d.gap = null;
+    if (!over || ids.includes(over.dataset.id) || !list.includes(over.dataset.id)) { line.style.display = 'none'; return; }
+    const r = over.getBoundingClientRect(), lab = over.querySelector('.row-btn').getBoundingClientRect();
+    const before = e.clientY - r.top < r.height / 2;
+    d.gap = list.indexOf(over.dataset.id) + (before ? 0 : 1);
+    Object.assign(line.style, { display: 'block', left: lab.left + 'px', width: lab.width + 'px', top: (before ? r.top : r.bottom) - 1 + 'px' });
+  };
+  const up = e => {
+    if (e.pointerId !== d.pointerId) return;
+    off();
+    if (d.active || d.cancelled) { layerDragEnd = true; setTimeout(() => { layerDragEnd = false; }, 0); }
+    if (d.cancelled) return;
+    if (drag === d) drag = null;
+    if (d.active && d.gap !== null) moveLayers(layerDragIds(d.id), d.gap);
+    releaseHeld();
+  };
+  const cancel = e => { if (e.pointerId === d.pointerId) stop(true); };
+  // A new press of the same pointer means that the release was lost (for example outside the window): the old drag ends.
+  // This listener runs in the capture phase, before the handler of the new press.
+  const down = e => { if (e.pointerId === d.pointerId) stop(true); };
+  d.cancel = () => stop(false);
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', cancel); window.addEventListener('pointerdown', down, true);
+}
+// Esc: the order does not change.
+function cancelLayerDrag() { if (drag && drag.kind === 'layer') drag.cancel(); }
+const layerDragIds = id => sel.includes(id) ? D.items.filter(it => sel.includes(it.id)).map(it => it.id) : [id];
+// gap: the place in the list (front first) before which the items go; it counts the moved items too.
+function moveLayers(ids, gap) {
+  change(() => {
+    const list = [...D.items].reverse(), moved = list.filter(it => ids.includes(it.id)), rest = list.filter(it => !ids.includes(it.id));
+    const k = list.slice(0, gap).filter(it => !ids.includes(it.id)).length;
+    D.items = [...rest.slice(0, k), ...moved, ...rest.slice(k)].reverse();
+  });
 }
 function setFlag(id, k) { change(() => { const it = byId(id); if (it[k]) delete it[k]; else it[k] = true; }); }
 
@@ -2301,7 +2380,7 @@ function openKeys() {
     ['Tools', [['V R E Y N L P B T', 'Select, rectangle, ellipse, triangle, polygon, line, path, pencil, text'], ['Shift+drag', 'Square, circle, 45° line, keep the ratio'],
       ['Enter, double-click', 'Finish a path; edit a text'], ['Esc', 'Cancel a drag, a path or a stroke']]],
     ['Select', [['Click, Shift+click', 'Select, add to the selection'], ['Click the selection again', 'Rotate handles and rotation center (again: resize handles)'], ['Drag on the background', 'Select with a frame'], [M + '+A', 'Select all'], ['Esc', 'Clear the selection']]],
-    ['Edit', [['Del, Backspace', 'Delete the selection'], [M + '+D', 'Duplicate'], [M + '+] [ (+Shift)', 'Forward, backward (front, back)'], [M + '+Z, ' + M + '+Shift+Z', 'Undo, redo']]],
+    ['Edit', [['Del, Backspace', 'Delete the selection'], [M + '+D', 'Duplicate'], [M + '+] [ (+Shift)', 'Forward, backward (front, back)'], ['Alt+Up, Alt+Down', 'Forward, backward (Alt+Left, Alt+Right move like the arrows)'], ['Drag a layer row', 'Change the stack order'], [M + '+Z, ' + M + '+Shift+Z', 'Undo, redo']]],
     ['Move and size', [['Drag, Shift+drag', 'Move; move on one axis'], ['Arrows, Shift+arrows', 'Move a small step, a large step (1 px, 10 px as a round value in the drawing unit)']]],
     ['View', [['Space+drag, middle drag', 'Pan'], [M + '+wheel, ' + M + ' + / −', 'Zoom'], [M + '+0', 'Zoom 100 %'], ['G', 'Show or hide the grid'],
       ['Drag from a ruler', 'New guide; drag it back onto the ruler to delete it'], ['Double-click a ruler, a guide', 'Guides panel; exact value'], ['?', 'This list']]],
@@ -2317,11 +2396,14 @@ function onKey(ev) {
   if (ev.key === 'Escape' && drag && (drag.kind === 'guide' || drag.kind === 'newguide')) { cancelGuideDrag(); return; }
   if (ev.key === 'Escape' && drag && drag.kind === 'pencil') { cancelPencil(); return; }
   if (ev.key === 'Escape' && drag && ['move', 'resize', 'rotate', 'pivot'].includes(drag.kind)) { cancelEditDrag(); return; }
+  if (ev.key === 'Escape' && drag && drag.kind === 'layer') { cancelLayerDrag(); return; }
   if (ev.key === 'Escape' && drag && drag.kind === 'marquee') { const d = drag; drag = null; endMarquee(d, ev, true); return; }
   const t = ev.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
   const mod = ev.ctrlKey || ev.metaKey, k = ev.key;
   if (k === ' ' && (t === document.body || t === art || t === scroll)) { spaceDown = true; document.body.classList.add('pan-ready'); ev.preventDefault(); return; }
+  // During a drag, keys do not change the drawing or the view: the drag works with the state of its start.
+  if (drag) { if (mod || k.startsWith('Arrow') || k === 'Delete' || k === 'Backspace') ev.preventDefault(); return; }
   if (mod && (k === 'z' || k === 'Z')) { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); return; }
   if (mod && k === 'y') { ev.preventDefault(); redo(); return; }
   if (mod && k === 'd') { ev.preventDefault(); duplicate(); return; }
@@ -2340,6 +2422,8 @@ function onKey(ev) {
   if (k === 'Escape') { if (tool !== 'select') setTool('select'); else { sel = []; render(); } return; }
   if (k === 'Delete' || k === 'Backspace') { ev.preventDefault(); removeSel(); return; }
   if (k === 'Enter' && sel.length === 1 && !readOnly) { const it = byId(sel[0]); if (it.type === 'text' && !it.locked) editText(it.text, v => { if (byId(it.id)) change(() => { byId(it.id).text = v; }); else toast('Not done: the item is no longer there.'); }); return; }
+  // As in Mini UI Designer: Alt+Up and Alt+Down move the selection up or down in the stack (the Layers list).
+  if (ev.altKey && (k === 'ArrowUp' || k === 'ArrowDown')) { ev.preventDefault(); if (sel.length) restack(k === 'ArrowUp' ? 'up' : 'down'); return; }
   if (k.startsWith('Arrow') && sel.length) {
     ev.preventDefault();
     const s = fromPx(ev.shiftKey ? NUDGE_BIG_PX : NUDGE_PX);
