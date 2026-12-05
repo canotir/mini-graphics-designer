@@ -10,7 +10,15 @@ Approved by the owner on 2026-12-05.
 
 - **Problem:** The jelk packages have no tool for simple vector graphics (icons, diagrams, illustrations) that Claude and the user can edit together.
 - **Minimal result:** One page `skill/mini-graphics/assets/index.html` in the Mini UI style. The user draws rectangles, ellipses, lines, paths and text (also multi-line); selects, moves, resizes, restacks, duplicates, aligns, hides, locks and deletes them; moves them with the arrow keys; edits their properties and colors (also from swatches); uses a grid with snap; sets the drawing size and background; loads a sample drawing; and exports one SVG file. The data is in the project database (`gfx/drawing`), so Claude can read and write it.
-- **Out of scope (first milestone):** the skill `/mini-graphics`, comments, Claude changesets, several drawings, groups, rotation, Bézier curves, gradients, SVG import, tests.
+- **Extension (approved by the owner on 2026-12-05), one milestone each, each with Playwright tests:**
+  - M2: drawing units (px, mm, cm, m, in, ft), ratio presets with a ratio lock, paper sizes.
+  - M3: a 3×3 reference point; snapping to the page, objects, grid or guides, or no snapping; grid view on and off with an adjustable step; rulers and guide lines (as in Mini UI Designer).
+  - M4: triangle, regular polygon, freehand pencil.
+  - M5: stack order by drag in Layers.
+  - M6: fill and stroke opacity.
+  - M7: comments for Claude (as in the other mini-* pages).
+  - M8: union, intersection, front minus back, back minus front, convex hull, close path (own implementation, no library).
+- **Out of scope:** the skill `/mini-graphics` (a later milestone), Claude changesets, several drawings, groups, rotation, Bézier curves, gradients, SVG import.
 
 ## Use
 
