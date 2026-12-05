@@ -24,6 +24,7 @@
     --ed-accent: light-dark(#0e7c86, #3fb6c0); --ed-accent-bg: light-dark(#e3f3f4, #12363a);
     --ed-err: light-dark(#c62828, #ff7b7b); --ed-err-bg: light-dark(#fdf0f0, #3a1d1f);
     --ed-pin: light-dark(#d9480f, #ff7a3d);   /* snap lines, as in Mini UI Designer */
+    --ed-pin-bg: light-dark(#fff1e6, #3a2414);   /* "waiting for Claude" label, as in Mini UI Designer */
     --ed-warn: light-dark(#a15c00, #f0a73a); --ed-warn-bg: light-dark(#fff4e0, #3a2c12);
     --hdr-h: 40px; --ctl-h: 28px; --ctl-sm-h: 24px; --pad: 12px;
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px;
@@ -108,6 +109,40 @@
   #drop-line { position: fixed; display: none; height: 3px; background: var(--ed-pin); pointer-events: none; z-index: 50; border-radius: 2px; }   /* as in Mini UI Designer */
   .lyr svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .empty-state b { display: block; font-size: 13px; margin-bottom: 4px; }
+  /* Comments, as in Mini UI Designer. */
+  #cm-count { background: var(--ed-accent); }   /* open comments: not an error */
+  .cm { border: 1px solid var(--ed-line); border-radius: 8px; padding: 8px; margin-bottom: 8px; }
+  .cm.flash { border-color: var(--ed-pin); }
+  .cm.done { opacity: .65; }
+  .cm-h { display: flex; gap: 4px 6px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--ed-muted); }
+  .cm-n { font-weight: 700; color: var(--ed-pin); }
+  .cm-t { white-space: pre-wrap; word-break: break-word; margin: 4px 0; }
+  .cm-r { border-left: 2px solid var(--ed-line); padding-left: 8px; margin: 4px 0; font-size: 13px; }
+  .cm-r b { font-size: 12px; color: var(--ed-muted); font-weight: 600; }
+  .wait { border-radius: 8px; padding: 0 6px; font-size: 11px; background: var(--ed-pin-bg); color: var(--ed-pin); }
+  .wait.user { background: var(--ed-accent-bg); color: var(--ed-accent); }
+  .new-cm { margin-bottom: 10px; }
+  .new-cm textarea, .cm textarea { width: 100%; min-height: 60px; border: 1px solid var(--ed-line); border-radius: 6px; padding: 6px; resize: vertical; background: var(--ed-input); }
+  .cm .acts, .new-cm .acts { margin-top: 4px; align-items: center; }
+  .new-cm select { height: var(--ctl-sm-h); border: 1px solid var(--ed-line); border-radius: 6px; background: var(--ed-input); font-size: 12px; }
+  /* Small action buttons (.lnk) look like buttons; .lnk.link is a text link (a reference, not an action). As in Mini UI Designer. */
+  .lnk { border: 1px solid var(--ed-line); background: var(--ed-panel); border-radius: 5px; padding: 1px 7px;
+    color: var(--ed-text); font-size: 12px; line-height: 1.4; min-height: 24px; min-width: 24px; }
+  .lnk:hover:not(:disabled) { border-color: var(--ed-accent); color: var(--ed-accent); }
+  .lnk.danger { color: var(--ed-err); }
+  .lnk.link { border: 0; background: none; padding: 0 2px; color: var(--ed-accent); }
+  .lnk.link:hover { text-decoration: underline; }
+  .lnk:disabled { opacity: .45; cursor: default; }
+  #art.cmode, #art.cmode * { cursor: crosshair; }
+  #art .cpin, #art .cpin * { cursor: pointer; }
+  /* Pins and areas take the theme colors: orange waits for Claude, teal for the user (as in Mini UI Designer). */
+  #art .cpin path { fill: var(--ed-pin); }
+  #art .cpin.user path { fill: var(--ed-accent); }
+  #art .cpin:focus { outline: none; }
+  #art .cpin:focus-visible path { stroke: var(--ed-text); stroke-width: 2px; }
+  #art .cm-area { fill: var(--ed-pin); stroke: var(--ed-pin); }
+  #mode-banner { position: absolute; z-index: 5; left: 50%; transform: translateX(-50%); top: calc(var(--ruler) + 8px); background: var(--ed-text); color: var(--ed-panel);
+    font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 14px; box-shadow: 0 2px 8px rgba(0,0,0,.2); pointer-events: none; white-space: nowrap; }
   #problems { list-style: none; margin: 0; padding: 0; }
   #problems li { padding: 6px 8px; color: var(--ed-err); border-left: 2px solid var(--ed-err); margin: 0 0 6px; background: var(--ed-err-bg); font-size: 12px; line-height: 1.45; word-break: break-word; }
 
@@ -248,6 +283,7 @@
       <button type="button" role="tab" id="tab-inspect" aria-controls="pane-inspect" data-tab="inspect" aria-selected="true" aria-label="Inspect" title="Inspect: the selection or the drawing"></button>
       <button type="button" role="tab" id="tab-layers" aria-controls="pane-layers" data-tab="layers" aria-selected="false" aria-label="Layers" title="Layers"></button>
       <button type="button" role="tab" id="tab-guides" aria-controls="pane-guides" data-tab="guides" aria-selected="false" aria-label="Guides" title="Guides: guide lines of the drawing"></button>
+      <button type="button" role="tab" id="tab-comments" aria-controls="pane-comments" data-tab="comments" aria-selected="false" aria-label="Comments" title="Comments for Claude"><span id="cm-count" class="tab-badge"></span></button>
       <button type="button" role="tab" id="tab-problems" aria-controls="pane-problems" data-tab="problems" aria-selected="false" aria-label="Problems" title="Problems in the data"><span id="pb-count" class="tab-badge"></span></button>
     </div>
     <div class="panel-body">
@@ -255,6 +291,7 @@
       <div id="pane-inspect" class="pane" role="tabpanel" aria-labelledby="tab-inspect"></div>
       <div id="pane-layers" class="pane" role="tabpanel" aria-labelledby="tab-layers" hidden></div>
       <div id="pane-guides" class="pane" role="tabpanel" aria-labelledby="tab-guides" hidden></div>
+      <div id="pane-comments" class="pane" role="tabpanel" aria-labelledby="tab-comments" hidden></div>
       <div id="pane-problems" class="pane" role="tabpanel" aria-labelledby="tab-problems" hidden>
         <p class="hint">Data that the page cannot use. It is left out; ask Claude to fix it.</p>
         <div class="empty-state" id="problems-empty"><b>No problems.</b></div>
@@ -289,12 +326,14 @@
       <span class="sep"></span>
       <button type="button" class="btn icon-btn" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled></button>
       <button type="button" class="btn icon-btn" id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled></button>
+      <button type="button" class="btn tb-ico" id="comment-mode" data-ico="comment-mode" aria-pressed="false" aria-label="Comment mode" title="Comment mode: click an item, or drag over an area (Esc: end)">Comment</button>
     </div>
     <div class="canvas-wrap">
       <canvas id="ruler-top" class="ruler" aria-hidden="true" title="Drag down: new horizontal guide"></canvas>
       <canvas id="ruler-left" class="ruler" aria-hidden="true" title="Drag right: new vertical guide"></canvas>
       <div class="ruler-corner" id="ruler-unit" aria-hidden="true">px</div>
       <div class="ed-scroll" id="scroll"><div id="stage"></div></div>
+      <div id="mode-banner" role="status" hidden></div>
     </div>
   </section>
   <div class="ed-split" id="split-right" data-side="right" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the right bar"
@@ -437,6 +476,34 @@ const POINT_R_PX = 3, FIRST_POINT_R_PX = 5; // screen radius of path points in p
 const ZOOM_ROUND_MIN = 0.1;               // below 10 %, the zoom label shows 2 significant digits
 const ZOOM_EPS = 1e-9;                    // float tolerance when the zoom is compared with a step
 // Small zooms let a large drawing (up to SIZE_MAX_PX) fit on the screen.
+// Comments (as in Mini UI Designer: one document for each comment, comments/<id>).
+const CM_COL = 'comments';                // the database collection of the comments
+const CM_ID_RE = /^c_[a-z0-9]{1,30}$/;    // comment id, the same rule as in Mini UI Designer
+const CM_ID_RAND = 4;                     // random characters after the time in a new id: two pages that comment in the same ms get different ids
+const ID_BASE = 36;                       // digits and lowercase letters: the id characters of CM_ID_RE
+const RAND_SKIP = 2;                      // Math.random().toString(36) starts with "0.": these characters are not random
+const CM_N_MAX = 999999;                  // the highest comment number: "#999999" still fits on a pin
+const CM_TEXT_MAX_CHARS = 4000;           // a comment or a reply, in UTF-16 code units (JavaScript length), as in Mini UI Designer
+const CM_REPLIES_MAX = 100;               // replies on one comment (as in Mini UI Designer)
+const CM_KINDS = ['note', 'change', 'question'];   // what the user wants from Claude; the same kinds as in Mini UI Designer, so that one Claude procedure fits both
+// The fields of a comment, of its area and of a reply. The validation and the write use these lists: a field that is not in them is unknown.
+const CM_KEYS = ['n', 'item', 'area', 'kind', 'text', 'status', 'waiting', 'by', 'at', 'replies'];
+const CM_AREA_KEYS = ['x', 'y', 'w', 'h', 'unit'];
+const CM_REPLY_KEYS = ['by', 'text', 'at'];
+// ISO 8601 in UTC with seconds: the form of toISOString() and of most tools (up to 9 digits after the point).
+const UTC_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?Z$/;
+const PIN_H_PX = 22, PIN_MIN_W_PX = 22;   // screen size of a comment pin, as in Mini UI Designer
+const PIN_PAD_PX = 5;                     // text space on each side of the pin number
+const PIN_FONT_PX = 11;                   // pin number, as in Mini UI Designer
+const PIN_CHAR_PX = 7;                    // the widest character of "#0123456789" at PIN_FONT_PX semibold: the pin width needs no text measure
+const PIN_GAP_PX = 4;                     // space between pins on one anchor (22 px pins at a step of 26 px, as in Mini UI Designer)
+const PIN_ITEM_OUT_PX = ROT_HANDLE_OUT_PX + ROT_HANDLE_R_PX + 1;   // an item pin starts this far right of and above the corner: it does not cover a handle
+const PIN_AREA_IN_PX = 2;                 // an area pin is inside the top right corner of the area, as in Mini UI Designer
+const PIN_AREA_UP_PX = 8;                 // the top of an area pin is this far above the area, as in Mini UI Designer
+const PIN_SHADOW_DY_PX = 1, PIN_SHADOW_BLUR_PX = 1.5, PIN_SHADOW_OPACITY = 0.3;   // box-shadow 0 1px 3px rgba(0,0,0,.3) of Mini UI Designer
+const PIN_TEXT_MAX_CHARS = 120;           // the tooltip and the label of a pin show the start of the comment
+const AREA_FRAME_PX = 2;                  // screen width of the frame of a comment area
+const AREA_FILL_OPACITY = 0.08;           // tint in the frame of a comment area, as in Mini UI Designer
 const ZOOMS = [0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
 const FONTS = { sans: 'system-ui, sans-serif', serif: 'Georgia, serif', mono: 'ui-monospace, monospace' };
 const TYPES = ['rect', 'ellipse', 'triangle', 'polygon', 'line', 'path', 'text'];
@@ -453,6 +520,8 @@ const ICONS = {
   inspect: 'M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1M15 5v4M9 10v4M17 15v4',
   layers: 'M12 4l8 4-8 4-8-4zM4 12l8 4 8-4M4 16l8 4 8-4',
   problems: 'M12 4l9 16H3zM12 10v4M12 17h.01',
+  comments: 'M4 5h16v11H10l-4 4v-4H4z',
+  'comment-mode': 'M4 5h16v11H10l-4 4v-4H4z',
   guides: 'M3 8h18M3 16h18M9 3v18M15 3v18',
   'show-guides': 'M3 8h18M9 3v18',
   grid: 'M4 4h16v16H4zM4 10h16M4 15h16M10 4v16M15 4v16',
@@ -492,6 +561,7 @@ const rnd = v => v === 0 ? 0 : +v.toPrecision(SIG_DIGITS);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const isNum = (v, a, b) => typeof v === 'number' && Number.isFinite(v) && v >= a && v <= b;
 const nowUtc = () => new Date().toISOString();
+const rand = n => { let s = ''; while (s.length < n) s += Math.random().toString(ID_BASE).slice(RAND_SKIP); return s.slice(0, n); };
 // Unit helpers. upx: CSS px per drawing unit. spu: screen px per drawing unit.
 const upx = (u = D.unit) => UNITS[u];
 const spu = () => zoom * upx();
@@ -703,6 +773,67 @@ function pickVal(v, ok, clean, def, key, where, problems) {
   problems.push(where + ': bad ' + key + ', default used.');
   return def;
 }
+
+// ---------------------------------------------------------------- comments: validation
+
+const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+// True for an ISO 8601 time in UTC with a real date ("2026-02-30T..." is false).
+function isUtc(v) {
+  const m = typeof v === 'string' && UTC_RE.exec(v);
+  if (!m) return false;
+  const [y, mo, d, hh, mi, ss] = m.slice(1).map(Number), t = new Date(Date.UTC(y, mo - 1, d, hh, mi, ss));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d && t.getUTCHours() === hh && t.getUTCMinutes() === mi && t.getUTCSeconds() === ss;
+}
+const isCmText = v => typeof v === 'string' && v.trim().length > 0 && v.length <= CM_TEXT_MAX_CHARS;
+const keyName = k => '"' + k.slice(0, NAME_MAX_CHARS) + '"';   // a long unknown key does not fill the Problems panel
+
+// Takes an untrusted comment document. As in Mini UI Designer, the page shows as much as it can:
+// only a bad id, n or text leaves the comment out ({ err }). A bad field takes its default, a bad reply goes,
+// and a bad area or item makes a comment on the drawing; each one is a note (a problem). See README, "Comments".
+function cleanComment(id, d) {
+  if (typeof id !== 'string' || !CM_ID_RE.test(id)) return { err: 'bad comment id' };
+  if (!isObj(d)) return { err: 'not an object' };
+  if (!Number.isSafeInteger(d.n) || d.n < 1 || d.n > CM_N_MAX) return { err: 'n must be an integer from 1 to ' + CM_N_MAX };
+  if (!isCmText(d.text)) return { err: 'text must have 1 to ' + CM_TEXT_MAX_CHARS + ' characters' };
+  const notes = [];
+  const pick = (k, ok, def, rule) => { if (d[k] === undefined || ok) return d[k] === undefined ? def : d[k]; notes.push(k + ' must be ' + rule + ': ' + JSON.stringify(def) + ' used'); return def; };
+  const kind = pick('kind', CM_KINDS.includes(d.kind), 'note', CM_KINDS.join(', '));
+  const status = pick('status', d.status === 'open' || d.status === 'done', 'open', 'open or done');
+  const waiting = pick('waiting', d.waiting === null || d.waiting === 'claude' || d.waiting === 'user', null, 'claude, user or null');
+  const by = pick('by', d.by === 'user' || d.by === 'claude', 'user', 'user or claude');
+  const at = pick('at', isUtc(d.at), null, 'an ISO 8601 time in UTC, for example 2026-12-05T18:00:00Z');
+  let item = pick('item', d.item === null || (typeof d.item === 'string' && ID_RE.test(d.item)), null, 'an item id or null');
+  let area = null;
+  if (d.area !== undefined && d.area !== null) {
+    const a = d.area, C = isObj(a) && Object.hasOwn(UNITS, a.unit) ? lim(COORD_MAX_PX, a.unit) * (1 + LIMIT_TOL) : 0;
+    const bad = item !== null ? 'a comment has item or area, not both'
+      : !isObj(a) ? 'area must be an object'
+      : !Object.hasOwn(UNITS, a.unit) ? 'area.unit must be ' + Object.keys(UNITS).join(', ')
+      : !isNum(a.x, -C, C) || !isNum(a.y, -C, C) ? 'area.x and area.y must be numbers in the limits'
+      : !isNum(a.w, 0, 2 * C) || !isNum(a.h, 0, 2 * C) || !(a.w > 0) || !(a.h > 0) ? 'area.w and area.h must be more than 0 and in the limits' : '';
+    if (bad) notes.push(bad + ': the area is left out');
+    else {
+      area = { x: rnd(a.x), y: rnd(a.y), w: rnd(a.w), h: rnd(a.h), unit: a.unit };
+      for (const k of Object.keys(a)) if (!CM_AREA_KEYS.includes(k)) notes.push('unknown field "area.' + k.slice(0, NAME_MAX_CHARS) + '" is left out');
+    }
+  }
+  let raw = d.replies === undefined ? [] : d.replies;
+  if (!Array.isArray(raw)) { notes.push('replies must be a list: they are left out'); raw = []; }
+  if (raw.length > CM_REPLIES_MAX) { notes.push('more than ' + CM_REPLIES_MAX + ' replies: the replies after ' + CM_REPLIES_MAX + ' are left out'); raw = raw.slice(0, CM_REPLIES_MAX); }
+  const replies = [];
+  for (const [i, r] of raw.entries()) {
+    const w = 'reply ' + (i + 1) + ': ';
+    const bad = !isObj(r) ? 'not an object' : r.by !== 'user' && r.by !== 'claude' ? 'by must be user or claude'
+      : !isCmText(r.text) ? 'text must have 1 to ' + CM_TEXT_MAX_CHARS + ' characters' : !isUtc(r.at) ? 'at must be an ISO 8601 time in UTC' : '';
+    if (bad) { notes.push(w + bad + ': the reply is left out'); continue; }
+    for (const k of Object.keys(r)) if (!CM_REPLY_KEYS.includes(k)) notes.push(w + 'unknown field ' + keyName(k) + ' is left out');
+    replies.push({ by: r.by, text: r.text, at: r.at });
+  }
+  for (const k of Object.keys(d)) if (!CM_KEYS.includes(k)) notes.push('unknown field ' + keyName(k) + ' is left out');
+  return { c: { id, n: d.n, item, area, kind, text: d.text, status, waiting, by, at, replies }, notes };
+}
+// The document of a clean comment: what the page writes. The fields come from CM_KEYS.
+const commentDoc = c => { const d = {}; for (const k of CM_KEYS) d[k] = k === 'replies' ? c.replies.map(r => ({ ...r })) : k === 'area' && c.area ? { ...c.area } : c[k]; return d; };
 
 // Closed shapes can have the outline inside or outside. Lines, open paths and text have it on the center line only.
 const isClosed = it => ['rect', 'ellipse', 'triangle', 'polygon'].includes(it.type) || (it.type === 'path' && it.closed === true);
@@ -1040,7 +1171,10 @@ function dbStore(db) {
     mode: 'artifact',
     async get(path) { const s = await db.doc(path).get(); return s.exists ? s.data() : null; },
     set(path, data) { return db.doc(path).set(data); },
+    del(path) { return db.doc(path).delete(); },
     watch(path, cb) { return db.doc(path).onSnapshot(s => cb(s.exists ? s.data() : null), err => setStatus('Read error on ' + path + ': ' + errText(err), true)); },
+    // All documents of a collection, for example the comments: one call for each change.
+    watchCol(col, cb) { return db.collection(col).onSnapshot(qs => cb(qs.docs.map(d => ({ id: d.id, data: d.data() }))), err => setStatus('Read error on ' + col + ': ' + errText(err), true)); },
   };
 }
 function localStore() {
@@ -1050,11 +1184,27 @@ function localStore() {
   try { ls = window.localStorage; ls.getItem(PREFIX); } catch (e) { ls = null; }
   // A parse error is thrown: the start sets the page read-only, so that a save cannot overwrite the stored data.
   const read = path => { const t = ls ? ls.getItem(PREFIX + path) : mem.get(path); return t == null ? null : JSON.parse(t); };
+  // Collections as in Mini UI Designer: a collection is the set of keys "<col>/<id>". A bad document is null (the page shows a problem).
+  const colL = new Map();   // collection -> set of listeners
+  const keys = () => { if (!ls) return [...mem.keys()]; const out = []; for (let i = 0; i < ls.length; i++) { const k = ls.key(i); if (k && k.startsWith(PREFIX)) out.push(k.slice(PREFIX.length)); } return out; };
+  const readCol = col => keys().filter(k => k.split('/').length === 2 && k.startsWith(col + '/')).map(k => {
+    let data; try { data = read(k); } catch (e) { data = null; }
+    return { id: k.slice(col.length + 1), data };
+  });
+  const notify = path => { const col = path.split('/')[0]; for (const cb of colL.get(col) || []) setTimeout(() => cb(readCol(col)), 0); };
+  // Another tab of the same browser changed a document: its collection is read again.
+  if (ls) window.addEventListener('storage', ev => { if (ev.key && ev.key.startsWith(PREFIX)) notify(ev.key.slice(PREFIX.length)); });
   return {
     mode: ls ? 'browser' : 'memory',
     async get(path) { return read(path); },
-    async set(path, data) { const t = JSON.stringify(data); if (ls) ls.setItem(PREFIX + path, t); else mem.set(path, t); },
+    async set(path, data) { const t = JSON.stringify(data); if (ls) ls.setItem(PREFIX + path, t); else mem.set(path, t); notify(path); },
+    async del(path) { if (ls) ls.removeItem(PREFIX + path); else mem.delete(path); notify(path); },
     watch() { return () => {}; },
+    watchCol(col, cb) {
+      if (!colL.has(col)) colL.set(col, new Set());
+      colL.get(col).add(cb); setTimeout(() => cb(readCol(col)), 0);
+      return () => colL.get(col).delete(cb);
+    },
   };
 }
 
@@ -1117,11 +1267,381 @@ function onRemote(raw) {
 }
 function releaseHeld() { if (heldRemote) { const h0 = heldRemote; heldRemote = null; onRemote(h0.raw); } }
 
+// ================================================================ comments (as in Mini UI Designer)
+
+// Each comment is its own document (comments/<id>): a comment write does not touch the drawing, and the drawing save does not touch the comments.
+let cmRaw = new Map();           // comment id -> stored document (untrusted)
+let cmLoaded = false;            // the first list of the comments came: before it, n of a new comment is not known
+let comments = [];               // the clean comments, by n
+let cmProblems = [];             // problems of the comment documents (the Problems panel shows them after the drawing problems)
+let cmVersion = 0;               // +1 at each change of the comments: the pins and the panel are built again only after a change
+let cmMode = false;              // comment mode: a click comments on an item, a drag on an area
+let pendingArea = null;          // the area of the new comment: { x, y, w, h, unit }
+let activeCm = null;             // the comment whose area shows on the canvas
+let flashCm = null;              // the comment card to show and mark at the next build of the Comments panel
+let cmFilter = 'open';           // open, done or all
+let replyOpen = null;            // the comment with an open reply field
+let cmDraft = '', cmKind = 'note', replyDraft = '';   // text in the fields: a new build of the panel keeps it
+let cmDirty = false;             // the panel was not built again because the user types in it
+let cmFocus = null;              // the control (data-fk) that gets the focus at the next build of the panel
+let pinKey = '', paneKey = '';   // the state at the last build of the pins and of the panel
+const cmWriters = new Map();     // comment id -> writer state: one write at a time for each comment
+const BADGE_MAX = 99;            // the badge shows "99+" above this, as in Mini UI Designer
+// Compares two documents; the order of the keys has no effect (a database can give the keys in a different order).
+const canon = v => JSON.stringify(v, (k, x) => isObj(x) ? Object.fromEntries(Object.keys(x).sort().map(n => [n, x[n]])) : x);
+const same = (a, b) => canon(a) === canon(b);
+
+// A new list of all comments from the store (also the echo of the own writes).
+function onComments(list) {
+  const next = new Map();
+  for (const { id, data } of list) next.set(id, data);
+  for (const [id, w] of cmWriters) {
+    if (!w.busy) continue;
+    // A change of someone else (for example a reply of Claude) during the write: the writer applies the change of the user to it.
+    const inc = next.get(id);
+    if (w.fns && inc !== undefined && inc !== null && !same(inc, w.base) && !same(inc, w.sent) && !same(inc, w.latest)) w.remote = inc;
+    // A comment that this page writes keeps the local version until the write is complete.
+    if (cmRaw.has(id)) next.set(id, cmRaw.get(id)); else next.delete(id);
+  }
+  cmRaw = next; cmLoaded = true;
+  cleanComments(); renderCmViews();
+}
+function cleanComments() {
+  comments = []; cmProblems = []; cmVersion++;
+  for (const [id, d] of cmRaw) {
+    const where = CM_COL + '/' + String(id).slice(0, NAME_MAX_CHARS) + ': ';
+    const r = cleanComment(id, d);
+    if (r.err) { cmProblems.push(where + r.err + '. The comment is left out.'); continue; }
+    for (const n of r.notes) cmProblems.push(where + n + '.');
+    comments.push(r.c);
+  }
+  comments.sort((a, b) => a.n - b.n || ((a.at || '') < (b.at || '') ? -1 : (a.at || '') > (b.at || '') ? 1 : 0));
+}
+// Areas that do not touch the drawing: the page shows them on the canvas margin and tells the user (the drawing size can change later).
+function cmAreaNotes() {
+  const out = [];
+  for (const c of comments) {
+    if (!c.area) continue;
+    const b = areaIn(c.area);
+    if (b.x > D.w || b.y > D.h || b.x + b.w < 0 || b.y + b.h < 0) out.push(CM_COL + '/' + c.id + ': the area is outside the drawing.');
+  }
+  return out;
+}
+function renderCmViews() {
+  if (art) renderPins();
+  if (tab === 'comments') renderCommentsPane();
+  renderCmBadge(); renderProblems();
+}
+function renderCmBadge() {
+  const open = comments.filter(c => c.status === 'open').length;
+  $('#cm-count').textContent = open ? (open > BADGE_MAX ? BADGE_MAX + '+' : String(open)) : '';
+  $('#tab-comments').setAttribute('aria-label', 'Comments' + (open ? ', ' + open + ' open' : ''));
+}
+
+// Writes one comment (data null: deletes it). The page shows the new version at once.
+// opts.fn: the change (for a merge with a change of someone else); opts.base: the document before it; opts.draft: the text of a new comment.
+function writeComment(id, data, opts = {}) {
+  let w = cmWriters.get(id);
+  if (!w) { w = { busy: false, has: false, latest: null }; cmWriters.set(id, w); }
+  if (!w.busy) { w.base = cmRaw.has(id) ? cmRaw.get(id) : null; w.fns = []; w.remote = null; w.draft = undefined; }
+  if (opts.fn && w.fns) w.fns.push(opts.fn); else w.fns = null;   // a new comment or a delete is not merged: the last write wins
+  if (opts.draft !== undefined) w.draft = opts.draft;
+  if (data) cmRaw.set(id, data); else cmRaw.delete(id);
+  cleanComments(); renderCmViews();
+  w.latest = data; w.has = true;
+  if (!w.busy) runCmWriter(id, w);
+}
+async function runCmWriter(id, w) {
+  w.busy = true;
+  const path = CM_COL + '/' + id;
+  let ok = true;
+  for (;;) {
+    while (w.has) {
+      const d = w.latest; w.has = false; w.sent = d;
+      try { if (d === null) await store.del(path); else await store.set(path, d); }
+      catch (e) { ok = false; setStatus('Comment not saved: ' + errText(e) + '.', true); }
+    }
+    // Read back once: the page then shows what is stored, also after a refused write (for example a viewer without write rights).
+    let fresh, read = false;
+    try { fresh = await store.get(path); read = true; } catch (e) { /* the next list corrects it */ }
+    if (w.has) continue;
+    // Someone else wrote the comment during the write (before or after it): apply the changes of the user again to that version.
+    // The database has no compare-and-set here, so this makes the window small; it does not close it.
+    const other = !ok || !w.fns || !w.fns.length ? null
+      : read && fresh !== null && !same(fresh, w.sent) && !same(fresh, w.base) ? fresh
+      : w.remote && !same(w.remote, w.sent) && !same(w.remote, w.base) ? w.remote : null;
+    w.remote = null;
+    if (other) {
+      const r = cleanComment(id, other);
+      if (r.c) {
+        const d2 = commentDoc(r.c);
+        const changed = w.fns.map(fn => fn(d2) !== false).some(Boolean);
+        if (changed && !same(d2, commentDoc(r.c))) { w.base = other; w.latest = d2; w.has = true; cmRaw.set(id, d2); continue; }
+      }
+    }
+    if (read) { if (fresh === null) cmRaw.delete(id); else cmRaw.set(id, fresh); }
+    break;
+  }
+  w.busy = false;
+  if (ok) setStatus('Comment saved ' + new Date().toLocaleTimeString() + '.');
+  else if (w.draft !== undefined && !cmDraft.trim()) { cmDraft = w.draft; cmFocus = 'new'; }   // a refused new comment: its text comes back into the field
+  cleanComments(); renderCmViews();
+}
+// As in Mini UI Designer: a read-only page shows the comments, but writes none.
+function canComment() {
+  if (readOnly) { toast('Read-only: comments cannot be written.'); return false; }
+  if (!cmLoaded) { setStatus('The comments are still loading. Try again in a moment.', true); return false; }
+  return true;
+}
+// A new comment on the marked area, on the one selected item, or on the drawing.
+function addComment(text, kind) {
+  const t = text.trim();
+  if (!t || !canComment()) return;
+  let n = 0;
+  for (const d of cmRaw.values()) if (isObj(d) && Number.isSafeInteger(d.n)) n = Math.max(n, d.n);
+  if (n >= CM_N_MAX) { toast('Not done: the comment numbers are used up (' + CM_N_MAX + ').'); return; }
+  const id = 'c_' + Date.now().toString(ID_BASE) + rand(CM_ID_RAND);
+  const area = pendingArea, item = area ? null : sel.length === 1 ? sel[0] : null;
+  flashCm = id; activeCm = area ? id : null; pendingArea = null; cmDraft = ''; cmFilter = 'open'; cmFocus = 'new';
+  writeComment(id, { n: n + 1, item, area, kind: CM_KINDS.includes(kind) ? kind : 'note', text: t.slice(0, CM_TEXT_MAX_CHARS),
+    status: 'open', waiting: 'claude', by: 'user', at: nowUtc(), replies: [] }, { draft: t });
+  if (cmDirty) renderCommentsPane('now');   // Ctrl+Enter in the field: the panel must show the empty field and the new card
+}
+// fn changes the document in place and returns false when it has nothing to do. It must give the same result when it runs a second time
+// (the writer can apply it again to a newer version).
+function changeComment(id, fn) {
+  const c = comments.find(x => x.id === id);
+  if (!c || !canComment()) return;
+  const d = commentDoc(c);
+  if (fn(d) === false) return;
+  writeComment(id, d, { fn });
+}
+// A reply of the user: the comment is open again and waits for Claude.
+function replyComment(id, text) {
+  const t = text.trim();
+  if (!t) return;
+  const r = { by: 'user', text: t.slice(0, CM_TEXT_MAX_CHARS), at: nowUtc() };
+  replyOpen = null; replyDraft = ''; cmFocus = 'reply:' + id;
+  changeComment(id, d => {
+    if (d.replies.some(x => x.by === r.by && x.text === r.text && x.at === r.at)) return false;   // applied again: the reply is there
+    if (d.replies.length >= CM_REPLIES_MAX) { toast('Not done: a comment has at most ' + CM_REPLIES_MAX + ' replies.'); return false; }
+    d.replies.push({ ...r });
+    d.status = 'open'; d.waiting = 'claude';
+  });
+  renderCommentsPane(cmDirty ? 'now' : 'force');
+}
+const resolveFn = d => { if (d.status === 'done' && d.waiting === null) return false; d.status = 'done'; d.waiting = null; };
+const reopenFn = d => { if (d.status === 'open' && d.waiting === 'claude') return false; d.status = 'open'; d.waiting = 'claude'; };
+function deleteComment(c) {
+  if (!canComment()) return;
+  const cancel = h('button', { type: 'button', class: 'btn', onclick: closeDlg }, 'Cancel');
+  openDlg('Delete comment', h('p', { text: 'Delete comment #' + c.n + '? This cannot be undone.' }),
+    [cancel, h('button', { type: 'button', class: 'btn danger', onclick: () => { closeDlg(); writeComment(c.id, null); } }, 'Delete')]);
+  cancel.focus();   // the safe choice has the focus
+}
+// The area in the drawing unit. An area keeps the unit it was written in: a unit change of the drawing does not write the comments.
+function areaIn(a, u = D.unit) {
+  const f = UNITS[a.unit] / UNITS[u];
+  return { x: rnd(a.x * f), y: rnd(a.y * f), w: rnd(a.w * f), h: rnd(a.h * f) };
+}
+// A click on a pin: the item is selected, the area shows, and the Comments panel shows the comment.
+function openComment(id) {
+  const c = comments.find(x => x.id === id);
+  if (!c) return;
+  if (c.item && byId(c.item)) sel = [c.item];
+  activeCm = c.area ? id : null;
+  cmFilter = c.status === 'open' ? 'open' : 'all';
+  render();
+  flashCm = id; setTab('comments');   // after the render: the panel is built one time, with the mark
+}
+function setCommentMode(on) {
+  if (on && readOnly) { toast('Read-only: comments cannot be written.'); return; }
+  cmMode = !!on;
+  if (cmMode) { if (tool !== 'select') setTool('select'); setTab('comments'); } else pendingArea = null;
+  $('#comment-mode').setAttribute('aria-pressed', String(cmMode));
+  const mb = $('#mode-banner'); mb.textContent = cmMode ? 'Comment mode · click an item or drag an area · Esc ends' : ''; mb.hidden = !cmMode;
+  setStatus(cmMode ? 'Comment mode: click an item, or drag over an area.' : 'Edit mode.');
+  render();
+}
+// Comment mode: a drag marks an area in the drawing (no snapping); a click takes the item under the pointer, or the drawing.
+function moveCommentArea(d, p) {
+  if (!d.moved && Math.hypot(p.x - d.start.x, p.y - d.start.y) * spu() < CLICK_SIZE_PX) return;
+  d.moved = true;
+  const x0 = clamp(Math.min(d.start.x, p.x), 0, D.w), x1 = clamp(Math.max(d.start.x, p.x), 0, D.w);
+  const y0 = clamp(Math.min(d.start.y, p.y), 0, D.h), y1 = clamp(Math.max(d.start.y, p.y), 0, D.h);
+  d.box = { x: rnd(x0), y: rnd(y0), w: rnd(x1 - x0), h: rnd(y1 - y0) };
+  renderPins();
+}
+function endCommentArea(d, cancel) {
+  if (cancel) { render(); return; }
+  if (!d.moved) { pendingArea = null; sel = d.id ? [d.id] : []; }
+  else if (d.box && d.box.w > 0 && d.box.h > 0) { pendingArea = { ...d.box, unit: D.unit }; sel = []; }
+  else { toast('Not done: the area is outside the drawing.'); render(); return; }
+  activeCm = null; cmFilter = 'open';
+  setTab('comments'); render();
+  const t = $('#new-cm'); if (t) t.focus();   // the press gave the focus to the canvas; the release takes none
+}
+
+// The bubble of a pin in screen px: round, with a sharp corner at the bottom left. x0, yb: the bottom left corner.
+function bubbleD(x0, yb, w) {
+  const r = PIN_H_PX / 2, top = yb - PIN_H_PX;
+  return 'M' + x0 + ' ' + yb + 'V' + (yb - r) + 'A' + r + ' ' + r + ' 0 0 1 ' + (x0 + r) + ' ' + top + 'H' + (x0 + w - r) +
+    'A' + r + ' ' + r + ' 0 0 1 ' + (x0 + w) + ' ' + (yb - r) + 'A' + r + ' ' + r + ' 0 0 1 ' + (x0 + w - r) + ' ' + yb + 'Z';
+}
+const pinW = label => Math.max(PIN_MIN_W_PX, label.length * PIN_CHAR_PX + 2 * PIN_PAD_PX);
+// Pins of the open comments, as in Mini UI Designer. An item pin stands right of and above the top right corner of the visible box
+// (it follows the item, and it does not cover a handle); an area pin is inside the top right corner of the area.
+// The pins are built again only when the comments, their places or the view change: a hover does not build them.
+function renderPins() {
+  const px = 1 / spu(), items = new Map(D.items.map(it => [it.id, it]));
+  const pins = [];
+  for (const c of comments) {
+    if (c.status !== 'open') continue;
+    let b;
+    if (c.area) b = areaIn(c.area);
+    else if (c.item) { const it = items.get(c.item); if (!it || it.hidden) continue; b = worldBox(it); }
+    else continue;   // a comment on the drawing has no pin
+    pins.push([c, b]);
+  }
+  const box = drag && drag.kind === 'carea' ? drag.box : null;
+  const key = canon([cmVersion, px, tool, activeCm, pendingArea, box, D.unit, pins.map(([c, b]) => [c.id, b])]);
+  if (key === pinKey) return;
+  pinKey = key;
+  const focused = document.activeElement && document.activeElement.closest ? document.activeElement.closest('.cpin') : null;
+  const refocus = focused ? focused.dataset.comment : null;
+  gPins.replaceChildren();
+  gPins.setAttribute('pointer-events', tool === 'select' ? 'auto' : 'none');   // a draw tool draws over the pins
+  const areaBox = (b, draft) => gPins.appendChild(svgEl('rect', { class: 'cm-area' + (draft ? ' draft' : ''), x: b.x, y: b.y, width: b.w, height: b.h,
+    'fill-opacity': AREA_FILL_OPACITY, 'stroke-width': AREA_FRAME_PX * px, 'stroke-dasharray': draft ? DASH_PX * px : null, 'pointer-events': 'none' }));
+  for (const c of comments) if (c.area && c.id === activeCm) areaBox(areaIn(c.area), false);
+  if (pendingArea) areaBox(areaIn(pendingArea), true);
+  if (box) areaBox(box, true);
+  const used = new Map();   // anchor -> screen px that the pins before take
+  for (const [c, b] of pins) {
+    const key = c.area ? 'area:' + c.id : 'item:' + c.item, label = '#' + c.n, w = pinW(label), off = used.get(key) || 0;
+    used.set(key, off + w + PIN_GAP_PX);
+    const x0 = c.area ? -PIN_AREA_IN_PX - off - w : PIN_ITEM_OUT_PX + off, yb = c.area ? PIN_H_PX - PIN_AREA_UP_PX : -PIN_ITEM_OUT_PX;
+    const short = c.text.slice(0, PIN_TEXT_MAX_CHARS);
+    const g = svgEl('g', { class: 'cpin' + (c.waiting === 'user' ? ' user' : ''), 'data-comment': c.id, tabindex: '0', role: 'button',
+      'aria-label': 'Comment ' + label + ': ' + short, transform: 'translate(' + (b.x + b.w) + ' ' + b.y + ') scale(' + px + ')' });
+    const tip = svgEl('title'); tip.textContent = label + ' ' + short;
+    const t = svgEl('text', { x: x0 + w / 2, y: yb - PIN_H_PX / 2, 'font-size': PIN_FONT_PX, 'font-weight': SEL_LABEL_WEIGHT, 'font-family': FONTS.sans,
+      'text-anchor': 'middle', 'dominant-baseline': 'central', fill: '#ffffff', 'pointer-events': 'none' });
+    t.textContent = label;
+    g.append(tip, svgEl('path', { d: bubbleD(x0, yb, w), filter: 'url(#pin-shadow)' }), t);
+    g.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); openComment(c.id); } });
+    gPins.appendChild(g);
+  }
+  if (refocus) { const g = gPins.querySelector('[data-comment="' + CSS.escape(refocus) + '"]'); if (g) g.focus({ preventScroll: true }); }
+}
+
+// mode: undefined: build only after a change; 'force': build (not while the user types); 'now': build also while the user types.
+function renderCommentsPane(mode) {
+  const pane = $('#pane-comments');
+  const items = new Map(D.items.map(it => [it.id, it]));
+  const one = sel.length === 1 ? items.get(sel[0]) : null;
+  const key = canon([cmVersion, sel, one && [one.type, one.name], pendingArea, cmFilter, replyOpen, readOnly, cmMode, D.unit, activeCm,
+    comments.map(c => c.item ? (items.has(c.item) ? items.get(c.item).name || 1 : 0) : '')]);
+  if (!mode && key === paneKey && !cmFocus && !flashCm) return;
+  // Do not build the fields again while the user types in them (as in Mini UI Designer). An empty field loses nothing:
+  // the panel is built, and the field gets the focus back (for example after Add, so that new comments of Claude show).
+  const ae = document.activeElement, inPane = !!ae && pane.contains(ae);
+  const typing = inPane && (ae.tagName === 'SELECT' || (/^(INPUT|TEXTAREA)$/.test(ae.tagName) && ae.value !== ''));
+  if (mode !== 'now' && typing) { cmDirty = true; return; }
+  cmDirty = false; paneKey = key;
+  // The focus stays on the same control after the build: keyboard users keep their place.
+  const fk = cmFocus || (inPane ? ae.dataset.fk : null);
+  const card = inPane && ae.closest('.cm') ? [...pane.querySelectorAll('.cm')].indexOf(ae.closest('.cm')) : -1;
+  cmFocus = null;
+  pane.replaceChildren();
+  const ro = readOnly;
+  const where = pendingArea ? 'the marked area' : one ? one.type + ' "' + (one.name || one.id) + '"' : 'the drawing';
+  const ta = h('textarea', { id: 'new-cm', 'data-fk': 'new', 'aria-label': 'New comment', placeholder: 'Comment on ' + where + '…', maxlength: String(CM_TEXT_MAX_CHARS), disabled: ro });
+  ta.value = cmDraft;
+  ta.addEventListener('input', () => { cmDraft = ta.value; });
+  const kindSel = h('select', { 'data-fk': 'kind', 'aria-label': 'Kind', title: 'change: Claude changes the drawing. question: Claude answers. note: for information.', disabled: ro },
+    ...CM_KINDS.map(k => h('option', { value: k, selected: k === cmKind }, k)));
+  kindSel.addEventListener('change', () => { cmKind = kindSel.value; });
+  const post = () => addComment(ta.value, kindSel.value);
+  ta.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); post(); }
+    // Esc in the field ends comment mode, as on the canvas. The text stays.
+    else if (ev.key === 'Escape') { ev.preventDefault(); ta.blur(); if (cmMode) setCommentMode(false); }
+  });
+  pane.append(h('p', { class: 'hint', text: ro ? 'Read-only: you can read the comments, but not write them.'
+    : cmMode ? 'Comment mode: click an item, or drag over an area on the canvas. Esc ends it.'
+    : 'Select an item, or use Comment in the toolbar to mark an item or an area. Claude reads the comments when you ask it to.' }));
+  pane.append(h('div', { class: 'new-cm' },
+    h('p', { class: 'meta' }, 'New comment on ', h('b', { text: where }), ' ',
+      pendingArea ? h('button', { type: 'button', class: 'lnk', 'data-fk': 'cancel-area', onclick: () => { pendingArea = null; cmFocus = 'new'; render(); } }, 'Cancel area') : null),
+    ta,
+    h('div', { class: 'acts' }, kindSel,
+      h('button', { type: 'button', class: 'btn sm primary', 'data-fk': 'add', disabled: ro, onclick: post }, 'Add comment'),
+      h('button', { type: 'button', class: 'btn sm', id: 'cm-drawing', 'data-fk': 'drawing', disabled: ro || (!pendingArea && !one), title: 'The new comment is on the whole drawing',
+        onclick: () => { pendingArea = null; sel = []; cmFocus = 'new'; render(); } }, 'Comment on the drawing'))));
+
+  const counts = { open: comments.filter(c => c.status === 'open').length, done: comments.filter(c => c.status === 'done').length, all: comments.length };
+  const fbtn = (k, label) => h('button', { type: 'button', 'data-fk': 'f-' + k, 'aria-pressed': String(cmFilter === k), onclick: () => { cmFilter = k; renderCommentsPane(); } }, label + ' (' + counts[k] + ')');
+  pane.append(h('div', { class: 'acts' }, h('span', { class: 'seg', role: 'group', 'aria-label': 'Show' }, fbtn('open', 'Open'), fbtn('done', 'Resolved'), fbtn('all', 'All'))));
+  const list = cmFilter === 'all' ? comments : comments.filter(c => c.status === cmFilter);
+  if (!list.length) pane.append(h('div', { class: 'empty-state' }, h('b', { text: cmFilter === 'done' ? 'No resolved comments yet.' : 'No comments yet.' }),
+    h('span', { class: 'hint', text: 'Use Comment in the toolbar, then click an item or drag an area.' })));
+  const who = by => by === 'user' ? 'you' : 'Claude';
+  for (const c of list) {
+    let anchor;
+    if (c.area) {
+      const b = areaIn(c.area);
+      anchor = h('button', { type: 'button', class: 'lnk link', 'data-fk': 'area:' + c.id, title: 'Area x ' + shown(b.x) + ', y ' + shown(b.y) + ', ' + shown(b.w) + ' × ' + shown(b.h) + ' ' + D.unit,
+        onclick: () => { activeCm = activeCm === c.id ? null : c.id; renderCmViews(); } }, activeCm === c.id ? 'hide area' : 'show area');
+    } else if (c.item) {
+      const it = items.get(c.item);
+      anchor = it ? h('button', { type: 'button', class: 'lnk link', 'data-fk': 'item:' + c.id, onclick: () => { sel = [c.item]; render(); } }, 'on ' + (it.name || it.id)) : h('span', { text: 'item removed' });
+    } else anchor = h('span', { text: 'on the drawing' });
+    // As in Mini UI Designer, "waiting" shows who acts next; the page sets it (a new comment or a reply of the user: Claude), never the user by hand.
+    const state = c.status === 'done' ? h('span', { text: 'resolved' })
+      : c.waiting ? h('span', { class: 'wait' + (c.waiting === 'user' ? ' user' : ''), text: 'waiting for ' + (c.waiting === 'user' ? 'you' : 'Claude') }) : h('span', { text: 'open' });
+    const box = h('div', { class: 'cm' + (c.status === 'done' ? ' done' : ''), 'data-cm': c.id },
+      h('div', { class: 'cm-h' }, h('span', { class: 'cm-n', text: '#' + c.n }), h('span', { text: c.kind }), '·', h('span', { text: who(c.by) }), state, anchor),
+      h('div', { class: 'cm-t', text: c.text }),
+      ...c.replies.map(r => h('div', { class: 'cm-r' }, h('b', { text: who(r.by) }), h('div', { class: 'cm-t', text: r.text }))));
+    if (replyOpen === c.id && !ro) {
+      const rt = h('textarea', { 'data-fk': 'rt:' + c.id, 'aria-label': 'Reply to #' + c.n, placeholder: 'Reply…', maxlength: String(CM_TEXT_MAX_CHARS) });
+      rt.value = replyDraft;
+      rt.addEventListener('input', () => { replyDraft = rt.value; });
+      rt.addEventListener('keydown', ev => {
+        if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); replyComment(c.id, rt.value); }
+        else if (ev.key === 'Escape') { ev.preventDefault(); replyOpen = null; replyDraft = ''; cmFocus = 'reply:' + c.id; renderCommentsPane('now'); }
+      });
+      box.append(rt, h('div', { class: 'acts' },
+        h('button', { type: 'button', class: 'btn sm primary', 'data-fk': 'send:' + c.id, onclick: () => replyComment(c.id, rt.value) }, 'Send'),
+        h('button', { type: 'button', class: 'btn sm', 'data-fk': 'cancel:' + c.id, onclick: () => { replyOpen = null; replyDraft = ''; cmFocus = 'reply:' + c.id; renderCommentsPane('force'); } }, 'Cancel')));
+    } else {
+      // As in Mini UI Designer: only the user resolves a comment. Claude replies and sets waiting to "user".
+      box.append(h('div', { class: 'acts' },
+        h('button', { type: 'button', class: 'lnk', 'data-fk': 'reply:' + c.id, disabled: ro, onclick: () => { replyOpen = c.id; replyDraft = ''; cmFocus = 'rt:' + c.id; renderCommentsPane('force'); } }, 'Reply'),
+        h('button', { type: 'button', class: 'lnk', 'data-fk': 'status:' + c.id, disabled: ro, onclick: () => changeComment(c.id, c.status === 'open' ? resolveFn : reopenFn) }, c.status === 'open' ? 'Resolve' : 'Reopen'),
+        h('button', { type: 'button', class: 'lnk danger', 'data-fk': 'del:' + c.id, disabled: ro, onclick: () => deleteComment(c) }, 'Delete')));
+    }
+    pane.append(box);
+  }
+  if (flashCm) {
+    const el = pane.querySelector('[data-cm="' + CSS.escape(flashCm) + '"]');
+    if (el) { el.classList.add('flash'); el.scrollIntoView({ block: 'nearest' }); }
+    flashCm = null;
+  }
+  if (fk) {
+    let el = pane.querySelector('[data-fk="' + CSS.escape(fk) + '"]:not(:disabled)');
+    if (!el && card >= 0) { const cards = pane.querySelectorAll('.cm'); const c = cards[Math.min(card, cards.length - 1)]; el = c ? c.querySelector('button:not(:disabled)') : null; }   // the card went (a filter): the next card
+    if (!el && card >= 0) el = pane.querySelector('.seg [aria-pressed="true"]');
+    if (el) el.focus({ preventScroll: true });
+  }
+}
+
 // ================================================================ canvas
 
 const scroll = $('#scroll');
 const stage = $('#stage');
-let art, gGrid, gGuides, gGuideHits, gShapes, gOver, artBg, gridRect, gridPat, gridLine, shadowEl, checkerPat;
+let art, gGrid, gGuides, gGuideHits, gShapes, gOver, gPins, artBg, gridRect, gridPat, gridLine, shadowEl, checkerPat;
 
 function buildCanvas() {
   art = svgEl('svg', { id: 'art', role: 'application', 'aria-roledescription': 'drawing canvas', 'aria-label': 'Drawing canvas', tabindex: '0' });
@@ -1138,6 +1658,10 @@ function buildCanvas() {
   checkerPat.appendChild(svgEl('rect', { width: 1, height: 1, fill: '#ffffff' }));
   checkerPat.appendChild(svgEl('path', { d: 'M0 0h.5v.5H0zM.5 .5h.5v.5H.5z', fill: '#e4e7ec' }));
   defs.appendChild(checkerPat);
+  // The drop shadow of a comment pin. The pin group is in screen px, so the values are screen px.
+  const pinShadow = svgEl('filter', { id: 'pin-shadow', x: '-50%', y: '-50%', width: '200%', height: '200%' });
+  pinShadow.appendChild(svgEl('feDropShadow', { dx: 0, dy: PIN_SHADOW_DY_PX, stdDeviation: PIN_SHADOW_BLUR_PX, 'flood-opacity': PIN_SHADOW_OPACITY }));
+  defs.appendChild(pinShadow);
   art.appendChild(defs);
   artBg = svgEl('rect', { x: 0, y: 0, filter: 'url(#shadow)' });
   gShapes = svgEl('g');
@@ -1147,13 +1671,15 @@ function buildCanvas() {
   gGuides = svgEl('g', { 'pointer-events': 'none' });
   gGuideHits = svgEl('g');   // above the items, as in Mini UI Designer: a guide can be grabbed everywhere (a narrow band)
   gOver = svgEl('g');
-  art.append(artBg, gShapes, gGrid, gGuides, gGuideHits, gOver);
+  gPins = svgEl('g');   // comment pins and areas, on top: a pin can always be clicked
+  art.append(artBg, gShapes, gGrid, gGuides, gGuideHits, gOver, gPins);
   stage.appendChild(art);
   art.addEventListener('pointerdown', onDown);
   art.addEventListener('pointermove', onMove);
   art.addEventListener('pointerup', onUp);
   art.addEventListener('pointercancel', ev => {
     if (otherPointer(ev) || (drag && drag.kind === 'layer')) return;   // a layer row drag has its own listeners
+    if (drag && drag.kind === 'carea') { const d = drag; drag = null; endCommentArea(d, true); return; }
     if (drag && drag.kind === 'guide') cancelGuideDrag(); else if (drag && drag.kind === 'pencil') cancelPencil();
     else if (drag && ['move', 'resize', 'rotate', 'pivot'].includes(drag.kind)) cancelEditDrag(); else onUp(ev);
   });
@@ -1185,7 +1711,7 @@ function layoutCanvas() {
   $('#snap-btn').classList.toggle('on', anySnap);
   $('#snap-btn').title = 'Snap to page, objects, grid or guides (' + (anySnap ? 'on' : 'off') + ')';
   $('#snap-btn').setAttribute('aria-label', 'Snap (' + (anySnap ? 'on' : 'off') + ')');
-  $('.canvas-wrap').classList.toggle('guides-edit', V.guides && !readOnly);
+  $('.canvas-wrap').classList.toggle('guides-edit', V.guides && !readOnly && !cmMode);
   $('#zoom-val').textContent = (zoom >= ZOOM_ROUND_MIN ? Math.round(zoom * 100) : +(zoom * 100).toPrecision(2)) + '%';
 }
 
@@ -1194,7 +1720,7 @@ function renderShapes() {
   for (const it of D.items) {
     if (it.hidden) continue;
     const g = svgEl('g', { 'data-id': it.id, transform: rotAttr(it) });
-    if (it.locked || tool !== 'select') g.setAttribute('pointer-events', 'none');
+    if ((it.locked && !cmMode) || tool !== 'select') g.setAttribute('pointer-events', 'none');   // comment mode: a locked item can get a comment
     const e = shapeEl(it);
     g.appendChild(e); shapeEls.set(it.id, e);
     // Thin or unfilled shapes get an invisible wide line, so that a click can hit them.
@@ -1232,7 +1758,7 @@ function renderOverlay() {
   }
   // Size label below the selection: "type · W × H unit" (one item) or "n items · W × H unit".
   const ub = unionBox(items.map(worldBox));
-  const rotHandlesShown = rotMode && items.length && !readOnly && tool === 'select' && items.some(it => !it.locked);
+  const rotHandlesShown = rotMode && items.length && !readOnly && !cmMode && tool === 'select' && items.some(it => !it.locked);
   if (ub && !(drag && drag.kind === 'draw')) {
     const lb = items.length === 1 ? bboxOf(items[0]) : ub;   // one item: its own size, also when it is turned
     const txt = (items.length === 1 ? items[0].type : items.length + ' items') + ' · ' + shown(lb.w) + ' × ' + shown(lb.h) + ' ' + D.unit + (items.length === 1 && items[0].rot ? ' · ' + uiDeg(items[0].rot) + '°' : '');
@@ -1244,7 +1770,7 @@ function renderOverlay() {
     bg.setAttribute('x', String(cx - tw / 2 - padx)); bg.setAttribute('width', String(tw + 2 * padx));
   }
   // Rotate mode (a second click on the selection): round handles at the corners and the rotation center.
-  const rotHandles = rotMode && items.length && !readOnly && tool === 'select' && items.some(it => !it.locked);
+  const rotHandles = rotHandlesShown;
   if (rotHandles) {
     const one = items.length === 1, b = one ? bboxOf(items[0]) : ub, tf = one ? rotAttr(items[0]) : null, o = ROT_HANDLE_OUT_PX * px;
     const grp = svgEl('g', { transform: tf });
@@ -1263,7 +1789,7 @@ function renderOverlay() {
     gOver.appendChild(pv);
   }
   // Resize handles: one selected item, not text and not locked (not in rotate mode). They turn with the item.
-  if (!rotMode && items.length === 1 && items[0].type !== 'text' && !items[0].locked && !readOnly && tool === 'select') {
+  if (!rotMode && items.length === 1 && items[0].type !== 'text' && !items[0].locked && !readOnly && !cmMode && tool === 'select') {
     const b = bboxOf(items[0]), s = HANDLE_PX * px, hg = svgEl('g', { transform: rotAttr(items[0]) });
     gOver.appendChild(hg);
     const pos = { nw: [0, 0], n: [.5, 0], ne: [1, 0], e: [1, .5], se: [1, 1], s: [.5, 1], sw: [0, 1], w: [0, .5] };
@@ -1296,13 +1822,14 @@ function renderOverlay() {
     gOver.appendChild(svgEl('polyline', { points: pts.map(p => p.join(',')).join(' '), fill: 'none', stroke: '#1660e8', 'stroke-width': PREVIEW_STROKE_PX * px, 'pointer-events': 'none' }));
     draft.pts.forEach((p, i) => gOver.appendChild(svgEl('circle', { cx: p[0], cy: p[1], r: (i ? POINT_R_PX : FIRST_POINT_R_PX) * px, fill: i ? '#1660e8' : '#ffffff', stroke: '#1660e8', 'stroke-width': px, 'pointer-events': 'none' })));
   }
+  renderPins();   // only after a change of the comments or of their places
 }
 
 function renderGuides() {
   gGuides.replaceChildren(); gGuideHits.replaceChildren();
   if (!V.guides) return;
   const m = MARGIN_PX / spu(), px = 1 / spu();
-  const active = tool === 'select' && !readOnly;
+  const active = tool === 'select' && !readOnly && !cmMode;   // comment mode: a press on a guide marks an area
   for (const axis of ['x', 'y']) D.guides[axis].forEach((g, i) => {
     const moving = drag && drag.kind === 'guide' && drag.axis === axis && drag.index === i;
     const pos = moving ? drag.pos : g.pos;
@@ -1368,6 +1895,9 @@ function render() {
   renderGuides();
   renderOverlay();
   art.classList.toggle('tool-draw', tool !== 'select');
+  art.classList.toggle('cmode', cmMode);
+  $('#comment-mode').disabled = readOnly;
+  renderCmBadge();
   $('#undo').disabled = readOnly || !undoStack.length;
   $('#redo').disabled = readOnly || !redoStack.length;
   // The panel is built again: keep the focus on the same control (by its label) for keyboard users.
@@ -1446,6 +1976,14 @@ function onDown(ev) {
   if (ev.button !== 0) return;
   art.focus({ preventScroll: true });
   const p = toDoc(ev);
+  const pin = ev.target.closest('.cpin');
+  if (pin) { openComment(pin.dataset.comment); return; }
+  if (cmMode) {
+    const g = ev.target.closest('[data-id]');
+    drag = { kind: 'carea', start: p, id: g ? g.dataset.id : null, moved: false, box: null, pointerId: ev.pointerId };
+    art.setPointerCapture(ev.pointerId);
+    return;
+  }
   if (readOnly && tool !== 'select') return;
   if (tool === 'select' && ev.target.closest('[data-guide]') && !readOnly) {
     const key = ev.target.closest('[data-guide]').dataset.guide, [axis, i] = key.split(':');
@@ -1538,6 +2076,7 @@ function onMove(ev) {
     return;
   }
   if (drag.kind === 'marquee') { moveMarquee(drag, p, ev); return; }
+  if (drag.kind === 'carea') { moveCommentArea(drag, p); return; }
   if (drag.kind === 'guide' || drag.kind === 'newguide') { moveGuide(drag, p, ev); return; }
   if (drag.kind === 'pencil') {
     // Coalesced events give all points of a fast stroke, not only one point for each frame.
@@ -1636,6 +2175,7 @@ function onUp(ev) {
   if (d.kind === 'marquee') { endMarquee(d, ev); return; }
   try { art.releasePointerCapture(ev.pointerId); } catch (e) { /* no capture */ }
   if (d.kind === 'pan') { scroll.classList.remove('panning'); releaseHeld(); return; }
+  if (d.kind === 'carea') { endCommentArea(d); releaseHeld(); return; }
   if (d.kind === 'guide' || d.kind === 'newguide') { endGuide(d, ev); releaseHeld(); return; }
   document.body.classList.remove('rotating'); guideTip(null);
   // A click (no move) on the rotation center is a click on the selection: it switches back to resize handles.
@@ -1752,7 +2292,7 @@ function rulerDbl(axis) {
   if (f) f.focus();
 }
 function rulerDown(axis, ev) {
-  if (ev.button !== 0 || readOnly || drag) return;
+  if (ev.button !== 0 || readOnly || drag || cmMode) return;   // comment mode makes no guides
   ev.currentTarget.setPointerCapture(ev.pointerId);
   drag = { kind: 'newguide', axis, pos: null };
 }
@@ -1872,6 +2412,7 @@ function finishPath(closed) {
 // Status line text for rotate mode, so that the mode can be found (as CorelDRAW does).
 function setModeStatus() { setStatus(rotMode ? 'Rotate: drag a round handle; drag ⊕ to move the center. Click the selection again: resize.' : 'Resize: click the selection again to rotate.'); }
 function setTool(t) {
+  if (t !== 'select' && cmMode) setCommentMode(false);   // a draw tool ends comment mode
   if (t !== 'select' && rotMode) { rotMode = false; setModeStatus(); }
   if (draft && t !== 'path') { draft = null; hover = null; }
   tool = t;
@@ -1909,6 +2450,7 @@ function renderPanel() {
   if (tab === 'inspect') renderInspect();
   else if (tab === 'layers') renderLayers();
   else if (tab === 'guides') renderGuidesPane();
+  else if (tab === 'comments') renderCommentsPane();
 }
 
 function renderGuidesPane() {
@@ -2374,16 +2916,17 @@ function moveLayers(ids, gap) {
 function setFlag(id, k) { change(() => { const it = byId(id); if (it[k]) delete it[k]; else it[k] = true; }); }
 
 function renderProblems() {
-  const ul = $('#problems'); ul.replaceChildren(...problems.map(p => h('li', { text: p })));
-  $('#problems-empty').hidden = problems.length > 0;
-  $('#pb-count').textContent = problems.length ? String(problems.length) : '';
+  const all = [...problems, ...cmProblems, ...cmAreaNotes()];
+  const ul = $('#problems'); ul.replaceChildren(...all.map(p => h('li', { text: p })));
+  $('#problems-empty').hidden = all.length > 0;
+  $('#pb-count').textContent = all.length ? String(all.length) : '';
 }
 
 function setTab(t) {
   tab = t;
   for (const b of document.querySelectorAll('.tabs [role=tab]')) { b.setAttribute('aria-selected', String(b.dataset.tab === t)); b.tabIndex = b.dataset.tab === t ? 0 : -1; }
-  $('#panel-title').textContent = { inspect: 'Inspect', layers: 'Layers', guides: 'Guides', problems: 'Problems' }[t];
-  for (const n of ['inspect', 'layers', 'guides', 'problems']) $('#pane-' + n).hidden = t !== n;
+  $('#panel-title').textContent = { inspect: 'Inspect', layers: 'Layers', guides: 'Guides', comments: 'Comments', problems: 'Problems' }[t];
+  for (const n of ['inspect', 'layers', 'guides', 'comments', 'problems']) $('#pane-' + n).hidden = t !== n;
   renderPanel();
 }
 
@@ -2524,6 +3067,7 @@ function openKeys() {
     ['Move and size', [['Drag, Shift+drag', 'Move; move on one axis'], ['Arrows, Shift+arrows', 'Move a small step, a large step (1 px, 10 px as a round value in the drawing unit)']]],
     ['View', [['Space+drag, middle drag', 'Pan'], [M + '+wheel, ' + M + ' + / −', 'Zoom'], [M + '+0', 'Zoom 100 %'], ['G', 'Show or hide the grid'],
       ['Drag from a ruler', 'New guide; drag it back onto the ruler to delete it'], ['Double-click a ruler, a guide', 'Guides panel; exact value'], ['?', 'This list']]],
+    ['Comments', [['Comment (toolbar)', 'Comment mode: click an item, or drag over an area'], ['Esc', 'End comment mode'], [M + '+Enter', 'Add a comment, send a reply'], ['Click a pin, or Enter on a pin', 'Show the comment']]],
   ];
   openDlg('Keyboard shortcuts', h('div', { class: 'keys-grid' }, ...groups.flatMap(([g, rows]) => [h('h4', { text: g }), ...rows.flatMap(([k, t]) => [h('kbd', { text: k }), h('span', { text: t })])])),
     [h('button', { type: 'button', class: 'btn primary', onclick: closeDlg }, 'Close')], true);
@@ -2538,10 +3082,13 @@ function onKey(ev) {
   if (ev.key === 'Escape' && drag && ['move', 'resize', 'rotate', 'pivot'].includes(drag.kind)) { cancelEditDrag(); return; }
   if (ev.key === 'Escape' && drag && drag.kind === 'layer') { cancelLayerDrag(); return; }
   if (ev.key === 'Escape' && drag && drag.kind === 'marquee') { const d = drag; drag = null; endMarquee(d, ev, true); return; }
+  if (ev.key === 'Escape' && drag && drag.kind === 'carea') { const d = drag; drag = null; endCommentArea(d, true); return; }
   const t = ev.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
   const mod = ev.ctrlKey || ev.metaKey, k = ev.key;
   if (k === ' ' && (t === document.body || t === art || t === scroll)) { spaceDown = true; document.body.classList.add('pan-ready'); ev.preventDefault(); return; }
+  // Comment mode does not edit the drawing: the edit keys do nothing (the view keys, Esc, ? and the tool keys work).
+  if (cmMode && !drag && (k.startsWith('Arrow') || k === 'Delete' || k === 'Backspace' || k === 'Enter' || (mod && /^[zZyda\]\[{}]$/.test(k)))) { ev.preventDefault(); return; }
   // During a drag, keys do not change the drawing or the view: the drag works with the state of its start.
   if (drag) { if (mod || k.startsWith('Arrow') || k === 'Delete' || k === 'Backspace') ev.preventDefault(); return; }
   if (mod && (k === 'z' || k === 'Z')) { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); return; }
@@ -2554,6 +3101,7 @@ function onKey(ev) {
   if (mod && k === '-') { ev.preventDefault(); zoomStep(-1); return; }
   if (mod && k === '0') { ev.preventDefault(); setZoom(1); return; }   // as in Mini UI Designer: 100 %
   if (mod) return;
+  if (k === 'Escape' && cmMode) { setCommentMode(false); return; }
   if (draft) {
     if (k === 'Enter') { ev.preventDefault(); finishPath(false); return; }
     if (k === 'Escape') { draft = null; hover = null; renderOverlay(); return; }
@@ -2649,6 +3197,11 @@ function buildChrome() {
   document.addEventListener('keyup', ev => { if (ev.key === ' ') panOff(); });
   window.addEventListener('blur', panOff);
   $('#guides-btn').addEventListener('click', () => setView(() => { V.guides = !V.guides; }));
+  $('#comment-mode').addEventListener('click', () => setCommentMode(!cmMode));
+  // The panel was not built again while the user typed: build it when the focus leaves its fields.
+  $('#pane-comments').addEventListener('focusout', ev => {
+    if (cmDirty && !(ev.relatedTarget && $('#pane-comments').contains(ev.relatedTarget))) setTimeout(() => { if (cmDirty && tab === 'comments') renderCommentsPane(); }, 0);
+  });
   for (const [id, axis] of [['#ruler-top', 'y'], ['#ruler-left', 'x']]) {
     const cv = $(id);
     cv.addEventListener('pointerdown', ev => rulerDown(axis, ev));
@@ -2708,6 +3261,7 @@ async function start() {
   render();
   zoomFit();
   if (store.mode === 'artifact') store.watch(DOC_PATH, onRemote);
+  store.watchCol(CM_COL, onComments);   // also in read-only mode: the comments can be read
   document.body.dataset.ready = '1';   // for tests: the start is complete
 }
 start();

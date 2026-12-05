@@ -13,18 +13,32 @@ URL = 'file://' + PAGE
 VIEWPORT = {'width': 1400, 'height': 900}
 SAVE_WAIT_MS = 700       # for timing tests only: longer than SAVE_DELAY_MS (400 ms) of the page
 
-# A mock of claude.use('db'): documents in memory, onSnapshot, an optional write delay and a failing get.
+# A mock of claude.use('db'): documents in memory, onSnapshot of a document or a collection, an optional write delay,
+# a failing get, and failing writes for paths that start with failSet (a viewer without write rights).
 MOCK_DB = r"""
-window.__db = { docs: {}, subs: {}, delay: 0, failGet: false, writes: [] };
+window.__db = { docs: {}, subs: {}, colSubs: {}, delay: 0, failGet: false, failSet: null, writes: [] };
+const __snap = (path) => { const d = __db.docs[path]; return { exists: d !== undefined, data: () => JSON.parse(JSON.stringify(d)) }; };
+const __write = (path, v) => new Promise((res, rej) => {
+  if (__db.failSet !== null && path.startsWith(__db.failSet)) { setTimeout(() => rej(new Error('permission denied')), __db.delay); return; }
+  __db.writes.push([path, v === undefined ? null : JSON.parse(JSON.stringify(v))]);
+  setTimeout(() => { if (v === undefined) delete __db.docs[path]; else __db.docs[path] = JSON.parse(JSON.stringify(v)); res(); __db.fire(path); }, __db.delay); });
 window.claude = { use: async () => ({
   doc: (path) => ({
-    get: async () => { if (__db.failGet) throw new Error('net'); const d = __db.docs[path]; return { exists: d !== undefined, data: () => JSON.parse(JSON.stringify(d)) }; },
-    set: (data) => new Promise(res => { const v = JSON.parse(JSON.stringify(data)); __db.writes.push([path, v]);
-      setTimeout(() => { __db.docs[path] = v; res(); __db.fire(path); }, __db.delay); }),
+    get: async () => { if (__db.failGet) throw new Error('net'); return __snap(path); },
+    set: (data) => __write(path, data),
+    delete: () => __write(path, undefined),
     onSnapshot: (cb) => { (__db.subs[path] ||= []).push(cb); setTimeout(() => __db.fire(path), 0); return () => {}; },
+  }),
+  collection: (col) => ({
+    onSnapshot: (cb) => { (__db.colSubs[col] ||= []).push(cb); setTimeout(() => __db.fireCol(col), 0); return () => {}; },
   }) }) };
-__db.fire = (path) => { for (const cb of (__db.subs[path] || [])) { const d = __db.docs[path]; cb({ exists: d !== undefined, data: () => JSON.parse(JSON.stringify(d)) }); } };
+__db.fireCol = (col) => {
+  const ids = Object.keys(__db.docs).filter(k => k.startsWith(col + '/') && k.split('/').length === 2);
+  for (const cb of (__db.colSubs[col] || [])) cb({ docs: ids.map(k => ({ id: k.slice(col.length + 1), data: () => JSON.parse(JSON.stringify(__db.docs[k])) })) });
+};
+__db.fire = (path) => { for (const cb of (__db.subs[path] || [])) cb(__snap(path)); __db.fireCol(path.split('/')[0]); };
 __db.remote = (path, v) => { __db.docs[path] = v; __db.fire(path); };
+__db.remove = (path) => { delete __db.docs[path]; __db.fire(path); };
 """
 
 

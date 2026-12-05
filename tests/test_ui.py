@@ -62,7 +62,7 @@ class Ui(PageTest):
         self.assertEqual(self.js('sel'), [])
 
     def test_roving_tabindex_at_load(self):
-        self.assertEqual(self.js("[...document.querySelectorAll('.tabs [role=tab]')].map(b => b.tabIndex)"), [0, -1, -1, -1])
+        self.assertEqual(self.js("[...document.querySelectorAll('.tabs [role=tab]')].map(b => b.tabIndex)"), [0, -1, -1, -1, -1])   # inspect, layers, guides, comments, problems
         self.assertEqual(self.js("[...document.querySelectorAll('#tools .pick')].filter(b => b.tabIndex === 0).length"), 1)
 
     def test_escape_cancels_marquee(self):
@@ -105,7 +105,7 @@ class Ui(PageTest):
         self.page.focus('#tab-inspect')
         self.page.keyboard.press('ArrowDown')
         self.assertEqual(self.js('tab'), 'layers')
-        self.assertEqual(self.js("[...document.querySelectorAll('.tabs [role=tab]')].map(b => b.tabIndex)"), [-1, 0, -1, -1])
+        self.assertEqual(self.js("[...document.querySelectorAll('.tabs [role=tab]')].map(b => b.tabIndex)"), [-1, 0, -1, -1, -1])
 
     def test_delete_toast_has_undo(self):
         self.page.keyboard.press('r')
