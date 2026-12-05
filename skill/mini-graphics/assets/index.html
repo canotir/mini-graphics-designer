@@ -67,6 +67,7 @@
   .ed-split:hover, .ed-split:focus-visible, .ed-split.drag { background: var(--ed-accent); outline: none; }
   body.dragging, body.dragging * { cursor: grabbing !important; user-select: none; }
   body.pan-ready .ed-scroll, body.pan-ready .ed-scroll * { cursor: grab !important; }
+  body.rotating, body.rotating * { cursor: var(--rot-cursor) !important; user-select: none; }
   .ed-left, .ed-right { background: var(--ed-panel); overflow: auto; }
   .ed-left { display: grid; grid-template-columns: 44px minmax(0, 1fr); overflow: hidden; }
   .tabs { display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--ed-line); background: var(--ed-sec); }
@@ -139,6 +140,10 @@
   .guides-edit .ruler { cursor: copy; }   /* as in Mini UI Designer: a drag from the ruler copies out a guide */
   .ruler-corner { position: absolute; left: 0; top: 0; width: var(--ruler); height: var(--ruler); background: var(--ed-sec); border: solid var(--ed-line); border-width: 0 1px 1px 0;
     font-size: 9px; color: var(--ed-muted); display: grid; place-items: center; overflow: hidden; }
+  /* Rotate cursor: arc and arrowhead in black with a white halo, so that it shows on all colors. Hot spot: the middle of the 24 px image. */
+  :root { --rot-cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none'%3E%3Cpath d='M19 12a7 7 0 1 1-2-5M18 3v5h-5' stroke='%23fff' stroke-width='3.5'/%3E%3Cpath d='M19 12a7 7 0 1 1-2-5M18 3v5h-5' stroke='%23000' stroke-width='1.5'/%3E%3C/svg%3E") 12 12, crosshair; }
+  #art .rhnd { cursor: var(--rot-cursor); }
+  #art .pivot { cursor: move; }
   #art .gd { cursor: ew-resize; } #art .gd.y { cursor: ns-resize; }
   #guide-tip { position: fixed; z-index: 61; background: var(--ed-text); color: var(--ed-panel); font-size: 11px;
     padding: 1px 6px; border-radius: 4px; pointer-events: none; white-space: nowrap; }
@@ -387,6 +392,7 @@ const PICKER_COLS = 2;                    // columns of the tool picker (CSS .pi
 const RULER_TEXT_GAP_PX = 2;              // label distance from its tick
 const LABEL_GROW = 2.5;                   // 1, 2, 5 steps: 2.5 times a step is always at least the next step
 const TICK_EPS = 1e-6;                    // float tolerance: a tick value is a multiple of the label step
+const DASH_PX = 4;                        // dash length of the frame of several items in rotate mode
 const GUIDE_HIT_PX = 6;                   // screen width of the invisible hit line of a guide
 const SEL_COLOR = '#1660e8';              // selection frame, handles and hover outline (--ed-sel of Mini UI Designer)
 const SEL_FRAME_PX = 2;                   // screen width of the selection frame of one item
@@ -394,6 +400,12 @@ const HANDLE_R_PX = 2, HANDLE_STROKE_PX = 1.5; // handles as in Mini UI Designer
 const SEL_LABEL_FONT_PX = 11, SEL_LABEL_PAD_PX = 6, SEL_LABEL_GAP_PX = 6, SEL_LABEL_R_PX = 3; // size label below the selection
 const SEL_LABEL_LINE = 16 / 11, SEL_LABEL_BASE = 12 / 11; // label height and base line, as parts of the font size
 const GUIDE_DRAG_OPACITY = 0.8, GUIDE_DEL_OPACITY = 0.3; // a guide in a drag; a guide over its ruler (it goes away)
+const ANGLE_STEP_DEG = 0.01;              // stored angles are rounded to this step: no float noise
+const PIVOT_CROSS = 2;                    // the cross of the rotation center is this many radii long on each side
+const ROT_SNAP_DEG = 15;                  // Shift during a rotation: steps of this angle
+const PIVOT_R_PX = 6;                     // screen radius of the rotation center handle
+const ROT_HANDLE_R_PX = 5;                // screen radius of a rotation handle
+const ROT_HANDLE_OUT_PX = 10;             // rotation handles stand this far outside the corners
 const DBL_MS = 400;                       // two presses within this time are a double-click
 const GUIDE_HL_PX = 3;                    // screen width of a guide whose row in the Guides panel is under the pointer
 const MARQUEE_MIN_PX = 3;                 // a smaller frame drag is a click on the background
@@ -448,7 +460,7 @@ const ICONS = {
   lock: 'M6 11h12v9H6zM9 11V8a3 3 0 016 0v3',
 };
 const TOOLS = [
-  { id: 'select', label: 'Select', key: 'V', hint: 'Click: select. Shift+click: add to the selection. Drag: move. Handles: resize.' },
+  { id: 'select', label: 'Select', key: 'V', hint: 'Click: select. Shift+click: add to the selection. Drag: move. Handles: resize (a turned item does not snap). Click the selection again: rotate (round handles; drag ⊕ to move the center).' },
   { id: 'rect', label: 'Rectangle', key: 'R', hint: 'Drag a box. Click: a 100 px square.' },
   { id: 'ellipse', label: 'Ellipse', key: 'E', hint: 'Drag a box. Click: a 100 px circle.' },
   { id: 'triangle', label: 'Triangle', key: 'Y', hint: 'Drag a box: the tip is at the top center. Click: a ' + DEFAULT_BOX_PX + ' px triangle (in px; a round value in other units).' },
@@ -598,7 +610,7 @@ function cleanView(raw, problems) {
 }
 
 const ITEM_KEYS = {
-  common: ['id', 'type', 'name', 'hidden', 'locked', 'fill', 'stroke', 'sw', 'opacity'],
+  common: ['id', 'type', 'name', 'hidden', 'locked', 'fill', 'stroke', 'sw', 'opacity', 'rot'],
   rect: ['x', 'y', 'w', 'h', 'rx'], ellipse: ['x', 'y', 'w', 'h'], triangle: ['x', 'y', 'w', 'h'], polygon: ['x', 'y', 'w', 'h', 'n'], line: ['x1', 'y1', 'x2', 'y2'],
   path: ['pts', 'closed'], text: ['x', 'y', 'text', 'size', 'font', 'weight', 'anchor'],
 };
@@ -653,6 +665,9 @@ function cleanItem(it, i, seen, problems, unit) {
   }
   o.sw = pickVal(it.sw, inLim(it.sw, 0, STROKE_MAX_PX, unit), rnd(+it.sw), def.sw, 'sw', where, problems);
   o.opacity = pickVal(it.opacity, isNum(it.opacity, 0, 1), rnd(+it.opacity), 1, 'opacity', where, problems);
+  const rot = pickVal(it.rot, isNum(it.rot, -FULL_TURN_DEG, FULL_TURN_DEG), normDeg(+it.rot), 0, 'rot', where, problems);
+  if (rot && (o.type === 'line' || o.type === 'path')) { const b = bboxOf(o); bakeRot(o, rot, ...centerOf(b)); }   // turned into the points
+  else if (rot) o.rot = rot;   // 0 is left out
   const allowed = new Set([...ITEM_KEYS.common, ...ITEM_KEYS[it.type]]);
   for (const k of Object.keys(it)) if (!allowed.has(k)) problems.push(where + ' (' + it.id + '): unknown field "' + k + '".');
   return o;
@@ -702,6 +717,50 @@ function boxOfPts(pts) {
   for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
+// Rotation. An item turns by rot degrees (clockwise on the screen) around the center of its own box (bboxOf).
+const FULL_TURN_DEG = 360, HALF_TURN_DEG = 180, RAD_PER_DEG = Math.PI / 180;
+function normDeg(v) {   // to -180 ... below 180, in steps of ANGLE_STEP_DEG
+  let a = Math.round(v / ANGLE_STEP_DEG) * ANGLE_STEP_DEG;
+  a = ((a % FULL_TURN_DEG) + FULL_TURN_DEG + HALF_TURN_DEG) % FULL_TURN_DEG - HALF_TURN_DEG;
+  a = rnd(Math.round(a / ANGLE_STEP_DEG) * ANGLE_STEP_DEG);
+  return a >= HALF_TURN_DEG ? -HALF_TURN_DEG : (a === 0 ? 0 : a);   // -0 is 0
+}
+// The UI shows angles counter-clockwise (as vector editors do); the data and SVG count clockwise (as SVG does).
+const uiDeg = rot => rot ? normDeg(-rot) : 0;
+function rotPt(x, y, cx, cy, deg) {
+  const a = deg * RAD_PER_DEG, c = Math.cos(a), s = Math.sin(a);
+  return [cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c];
+}
+const centerOf = b => [b.x + b.w / 2, b.y + b.h / 2];
+// The box of the item as it shows: the bounding box of its turned corners.
+function worldBox(it) {
+  const b = bboxOf(it);
+  if (!it.rot) return b;
+  const [cx, cy] = rotCenter(it);
+  return boxOfPts([[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]].map(([x, y]) => rotPt(x, y, cx, cy, it.rot)));
+}
+// The center of the turn: the anchor point for text (it does not depend on the font), the box center for other types.
+// Lines and paths have no rot: a turn changes their points (bakeRot).
+const rotCenter = it => it.type === 'text' ? [it.x, it.y] : centerOf(bboxOf(it));
+function bakeRot(it, deg, cx, cy) {
+  const f = ([x, y]) => rotPt(x, y, cx, cy, deg).map(rnd);
+  if (it.type === 'line') { [it.x1, it.y1] = f([it.x1, it.y1]); [it.x2, it.y2] = f([it.x2, it.y2]); }
+  else if (it.type === 'path') it.pts = it.pts.map(f);
+}
+function rotAttr(it) {
+  if (!it.rot) return null;
+  const [cx, cy] = rotCenter(it);
+  return 'rotate(' + it.rot + ' ' + rnd(cx) + ' ' + rnd(cy) + ')';
+}
+// After a size change of a turned item, its center moves: move the item so that the local point (ax, ay) keeps its place.
+function keepAnchor(it, ax, ay, c0) {
+  if (!it.rot) return;
+  const [wx0, wy0] = rotPt(ax, ay, c0[0], c0[1], it.rot);
+  const c1 = rotCenter(it);
+  const [wx1, wy1] = rotPt(ax, ay, c1[0], c1[1], it.rot);
+  moveItem(it, wx0 - wx1, wy0 - wy1);
+}
+
 function unionBox(boxes) {
   if (!boxes.length) return null;
   const x0 = Math.min(...boxes.map(b => b.x)), y0 = Math.min(...boxes.map(b => b.y));
@@ -775,7 +834,7 @@ function exportSvg(d) {
   const root = svgEl('svg', { xmlns: NS, width: rnd(d.w * f) + suf, height: rnd(d.h * f) + suf, viewBox: '0 0 ' + d.w + ' ' + d.h });
   const kids = [];
   if (d.bg) kids.push(svgEl('rect', { width: '100%', height: '100%', fill: d.bg }));
-  for (const it of d.items) if (!it.hidden) { const e = shapeEl(it); e.setAttribute('id', it.id); kids.push(e); }
+  for (const it of d.items) if (!it.hidden) { const e = shapeEl(it); e.setAttribute('id', it.id); const t = rotAttr(it); if (t) e.setAttribute('transform', t); kids.push(e); }
   // One line for each top-level element. No line breaks inside an element: they change the layout of text.
   const open = ser.serializeToString(root).replace(/\/>$/, '>');
   const body = kids.map(e => ser.serializeToString(e).replace(' xmlns="' + NS + '"', ''));
@@ -797,7 +856,10 @@ const defaultView = () => ({ grid: false, guides: true, grid_px: DEFAULT_GRID_PX
 let V = defaultView();
 const gridStep = () => rnd(V.grid_px / upx());   // grid step in drawing units
 let snapLines = { x: [], y: [] };   // page and item lines of the current snap, for the overlay
+let rotMode = false;                // rotate handles instead of resize handles (a second click on the selection)
+let pivot = null;                   // the rotation center in drawing units; null: the center of the selection
 let hoverId = null;                 // the item under the pointer, for the hover outline
+let lastItemPress = null;           // { id, t }: the last press on an item, for the double-click on text
 let lastGuidePress = null;          // { key, t }: a press on a guide without a move, for the double-click
 let guideHl = null;                 // the guide of the Guides row under the pointer ('x:0')
 let refPt = { fx: 0, fy: 0 };       // reference point of the Inspector: 0, 0.5 or 1 of the box width and height
@@ -810,6 +872,13 @@ let tab = 'inspect';
 const shapeEls = new Map();      // id -> rendered SVG element
 
 const byId = id => D.items.find(it => it.id === id);
+// The rotation center: the point that the user set, or the center of the selection box.
+function pivotPt(items) {
+  if (drag && drag.kind === 'rotate') return [drag.cx, drag.cy];   // fixed during the turn
+  if (pivot) return [pivot.x, pivot.y];
+  const b = unionBox(items.map(worldBox)); return b ? centerOf(b) : [0, 0];
+}
+const visibleSel = () => selItems().filter(it => !it.hidden);
 const selItems = () => sel.map(byId).filter(Boolean);
 
 function newId(type) {
@@ -841,12 +910,12 @@ function pushUndo(before) { undoStack.push(before); if (undoStack.length > UNDO_
 function undo() {
   if (readOnly || drag || !undoStack.length) return;
   redoStack.push(JSON.stringify(D)); D = JSON.parse(undoStack.pop());
-  sel = sel.filter(byId); scheduleSave(); render();
+  sel = sel.filter(byId); pivot = null; scheduleSave(); render();
 }
 function redo() {
   if (readOnly || drag || !redoStack.length) return;
   undoStack.push(JSON.stringify(D)); D = JSON.parse(redoStack.pop());
-  sel = sel.filter(byId); scheduleSave(); render();
+  sel = sel.filter(byId); pivot = null; scheduleSave(); render();
 }
 
 // ================================================================ storage (as in Mini UI Designer)
@@ -935,7 +1004,7 @@ function onRemote(raw) {
   clearTimeout(saveTimer); saveTimer = 0;
   undoStack.push(JSON.stringify(D)); if (undoStack.length > UNDO_MAX) undoStack.shift(); redoStack = [];
   D = r.drawing; if (r.view) V = r.view; lastWritten = text; problems = r.problems;
-  sel = sel.filter(byId);
+  sel = sel.filter(byId); pivot = null;
   const who = raw.by === 'claude' ? 'Claude' : 'Someone';
   toast(who + ' changed the drawing.' + (unsaved ? ' Your unsaved edit is in Undo.' : ' Undo restores the earlier version.'));
   setStatus('Updated ' + new Date().toLocaleTimeString());
@@ -980,7 +1049,8 @@ function buildCanvas() {
   art.addEventListener('pointerup', onUp);
   art.addEventListener('pointercancel', ev => {
     if (otherPointer(ev)) return;
-    if (drag && drag.kind === 'guide') cancelGuideDrag(); else if (drag && drag.kind === 'pencil') cancelPencil(); else onUp(ev);
+    if (drag && drag.kind === 'guide') cancelGuideDrag(); else if (drag && drag.kind === 'pencil') cancelPencil();
+    else if (drag && ['move', 'resize', 'rotate', 'pivot'].includes(drag.kind)) cancelEditDrag(); else onUp(ev);
   });
   art.addEventListener('dblclick', onDbl);
   art.addEventListener('pointerleave', () => { if (hoverId) { hoverId = null; renderOverlay(); } });
@@ -1018,7 +1088,7 @@ function renderShapes() {
   gShapes.replaceChildren(); shapeEls.clear();
   for (const it of D.items) {
     if (it.hidden) continue;
-    const g = svgEl('g', { 'data-id': it.id });
+    const g = svgEl('g', { 'data-id': it.id, transform: rotAttr(it) });
     if (it.locked || tool !== 'select') g.setAttribute('pointer-events', 'none');
     const e = shapeEl(it);
     g.appendChild(e); shapeEls.set(it.id, e);
@@ -1042,33 +1112,56 @@ function renderOverlay() {
   const items = selItems().filter(it => !it.hidden);
   // The item under the pointer (Select tool): a thin outline, as in Mini UI Designer.
   const hov = hoverId && !sel.includes(hoverId) && tool === 'select' && !drag ? byId(hoverId) : null;
-  if (hov && !hov.hidden) { const b = bboxOf(hov); gOver.appendChild(svgEl('rect', { x: b.x, y: b.y, width: b.w, height: b.h, fill: 'none', stroke: SEL_COLOR, 'stroke-width': px, 'pointer-events': 'none' })); }
+  if (hov && !hov.hidden) { const b = bboxOf(hov); gOver.appendChild(svgEl('rect', { x: b.x, y: b.y, width: b.w, height: b.h, transform: rotAttr(hov), fill: 'none', stroke: SEL_COLOR, 'stroke-width': px, 'pointer-events': 'none' })); }
   // Selection frame: 2 px blue with a white halo, so that it shows on all colors. Several items: 1 px.
   const fw = (items.length > 1 ? MULTI_FRAME_PX : SEL_FRAME_PX) * px;
   for (const it of items) {
     const b = bboxOf(it);
-    gOver.appendChild(svgEl('rect', { x: b.x, y: b.y, width: b.w, height: b.h, fill: 'none', stroke: '#ffffff', 'stroke-width': fw + 2 * HALO_PX * px, 'pointer-events': 'none' }));
-    gOver.appendChild(svgEl('rect', { x: b.x, y: b.y, width: b.w, height: b.h, fill: 'none', stroke: SEL_COLOR, 'stroke-width': fw, 'pointer-events': 'none' }));
+    const tf = rotAttr(it);   // the frame turns with the item
+    gOver.appendChild(svgEl('rect', { x: b.x, y: b.y, width: b.w, height: b.h, transform: tf, fill: 'none', stroke: '#ffffff', 'stroke-width': fw + 2 * HALO_PX * px, 'pointer-events': 'none' }));
+    gOver.appendChild(svgEl('rect', { x: b.x, y: b.y, width: b.w, height: b.h, transform: tf, fill: 'none', stroke: SEL_COLOR, 'stroke-width': fw, 'pointer-events': 'none' }));
   }
   // Size label below the selection: "type · W × H unit" (one item) or "n items · W × H unit".
-  const ub = unionBox(items.map(bboxOf));
+  const ub = unionBox(items.map(worldBox));
+  const rotHandlesShown = rotMode && items.length && !readOnly && tool === 'select' && items.some(it => !it.locked);
   if (ub && !(drag && drag.kind === 'draw')) {
-    const txt = (items.length === 1 ? items[0].type : items.length + ' items') + ' · ' + shown(ub.w) + ' × ' + shown(ub.h) + ' ' + D.unit;
-    const fs = SEL_LABEL_FONT_PX * px, padx = SEL_LABEL_PAD_PX * px, cx = ub.x + ub.w / 2, ty = ub.y + ub.h + SEL_LABEL_GAP_PX * px;
+    const lb = items.length === 1 ? bboxOf(items[0]) : ub;   // one item: its own size, also when it is turned
+    const txt = (items.length === 1 ? items[0].type : items.length + ' items') + ' · ' + shown(lb.w) + ' × ' + shown(lb.h) + ' ' + D.unit + (items.length === 1 && items[0].rot ? ' · ' + uiDeg(items[0].rot) + '°' : '');
+    const fs = SEL_LABEL_FONT_PX * px, padx = SEL_LABEL_PAD_PX * px, cx = ub.x + ub.w / 2, ty = ub.y + ub.h + (SEL_LABEL_GAP_PX + (rotHandlesShown ? ROT_HANDLE_OUT_PX + 2 * ROT_HANDLE_R_PX : 0)) * px;   // below the rotation handles
     const bg = svgEl('rect', { y: ty, height: fs * SEL_LABEL_LINE, rx: SEL_LABEL_R_PX * px, fill: SEL_COLOR, 'pointer-events': 'none' });
     const t = svgEl('text', { x: cx, y: ty + fs * SEL_LABEL_BASE, 'font-size': fs, 'font-weight': SEL_LABEL_WEIGHT, 'font-family': 'system-ui, sans-serif', 'text-anchor': 'middle', fill: '#ffffff', 'pointer-events': 'none' });
     t.textContent = txt; gOver.append(bg, t);
     const tw = t.getComputedTextLength();   // measured after it is in the page: the background fits the text
     bg.setAttribute('x', String(cx - tw / 2 - padx)); bg.setAttribute('width', String(tw + 2 * padx));
   }
-  // Resize handles: one selected item, not text and not locked.
-  if (items.length === 1 && items[0].type !== 'text' && !items[0].locked && !readOnly && tool === 'select') {
-    const b = bboxOf(items[0]), s = HANDLE_PX * px;
+  // Rotate mode (a second click on the selection): round handles at the corners and the rotation center.
+  const rotHandles = rotMode && items.length && !readOnly && tool === 'select' && items.some(it => !it.locked);
+  if (rotHandles) {
+    const one = items.length === 1, b = one ? bboxOf(items[0]) : ub, tf = one ? rotAttr(items[0]) : null, o = ROT_HANDLE_OUT_PX * px;
+    const grp = svgEl('g', { transform: tf });
+    for (const [k, x, y] of [['nw', b.x - o, b.y - o], ['ne', b.x + b.w + o, b.y - o], ['se', b.x + b.w + o, b.y + b.h + o], ['sw', b.x - o, b.y + b.h + o]]) {
+      const c = svgEl('circle', { class: 'rhnd', 'data-r': k, cx: x, cy: y, r: ROT_HANDLE_R_PX * px, fill: '#ffffff', stroke: SEL_COLOR, 'stroke-width': HANDLE_STROKE_PX * px });
+      const t = svgEl('title'); t.textContent = 'Drag: rotate. Shift: steps of ' + ROT_SNAP_DEG + '°.'; c.appendChild(t);
+      grp.appendChild(c);
+    }
+    if (!one) grp.appendChild(svgEl('rect', { x: b.x, y: b.y, width: b.w, height: b.h, fill: 'none', stroke: SEL_COLOR, 'stroke-width': px, 'stroke-dasharray': DASH_PX * px, 'pointer-events': 'none' }));
+    gOver.appendChild(grp);
+    const [px0, py0] = pivotPt(items), pr = PIVOT_R_PX * px, cr = PIVOT_CROSS * pr;
+    const pv = svgEl('g', { class: 'pivot' });
+    pv.appendChild(svgEl('circle', { cx: px0, cy: py0, r: pr, fill: '#ffffff', stroke: SEL_COLOR, 'stroke-width': HANDLE_STROKE_PX * px }));
+    pv.appendChild(svgEl('path', { d: 'M' + (px0 - cr) + ' ' + py0 + 'h' + 2 * cr + 'M' + px0 + ' ' + (py0 - cr) + 'v' + 2 * cr, stroke: SEL_COLOR, 'stroke-width': px, 'pointer-events': 'none' }));
+    const t = svgEl('title'); t.textContent = 'Rotation center. Drag to move it.'; pv.appendChild(t);
+    gOver.appendChild(pv);
+  }
+  // Resize handles: one selected item, not text and not locked (not in rotate mode). They turn with the item.
+  if (!rotMode && items.length === 1 && items[0].type !== 'text' && !items[0].locked && !readOnly && tool === 'select') {
+    const b = bboxOf(items[0]), s = HANDLE_PX * px, hg = svgEl('g', { transform: rotAttr(items[0]) });
+    gOver.appendChild(hg);
     const pos = { nw: [0, 0], n: [.5, 0], ne: [1, 0], e: [1, .5], se: [1, 1], s: [.5, 1], sw: [0, 1], w: [0, .5] };
     for (const [k, [fx, fy]] of Object.entries(pos)) {
       if (b.w === 0 && fx === .5) continue;
       if (b.h === 0 && fy === .5) continue;
-      gOver.appendChild(svgEl('rect', { class: 'hnd', 'data-h': k, x: b.x + b.w * fx - s / 2, y: b.y + b.h * fy - s / 2, width: s, height: s, rx: HANDLE_R_PX * px, fill: '#ffffff', stroke: SEL_COLOR, 'stroke-width': HANDLE_STROKE_PX * px }));
+      hg.appendChild(svgEl('rect', { class: 'hnd', 'data-h': k, x: b.x + b.w * fx - s / 2, y: b.y + b.h * fy - s / 2, width: s, height: s, rx: HANDLE_R_PX * px, fill: '#ffffff', stroke: SEL_COLOR, 'stroke-width': HANDLE_STROKE_PX * px }));
     }
   }
   // The pencil stroke in progress.
@@ -1157,7 +1250,10 @@ function drawRulers() {
   }
 }
 
+let selKey = '';   // the selection at the last render: a new selection ends rotate mode and resets the rotation center
 function render() {
+  const k = sel.join(' ');
+  if (k !== selKey) { if (rotMode) { rotMode = false; setModeStatus(); } pivot = null; selKey = k; }
   layoutCanvas();
   renderShapes();
   renderGuides();
@@ -1195,7 +1291,7 @@ function snapTargets(exclude, withGuides = true) {
   if (V.snap.objects) {
     for (const it of D.items) {
       if (it.hidden || exclude.has(it.id)) continue;
-      const b = bboxOf(it);
+      const b = worldBox(it);
       xs.push(b.x, b.x + b.w / 2, b.x + b.w); ys.push(b.y, b.y + b.h / 2, b.y + b.h);
     }
   }
@@ -1251,6 +1347,18 @@ function onDown(ev) {
     art.setPointerCapture(ev.pointerId);
     return;
   }
+  if (tool === 'select' && !readOnly && (ev.target.closest('.rhnd') || ev.target.closest('.pivot'))) {
+    const items = selItems().filter(it => !it.locked && !it.hidden);
+    const [cx, cy] = pivotPt(visibleSel());
+    if (ev.target.closest('.pivot')) drag = { kind: 'pivot', start: p, moved: false, pivot0: pivot };
+    else {
+      // The center is fixed for the whole drag; the item centers come from the start (a text box moves during the drag).
+      drag = { kind: 'rotate', start: p, moved: false, cx, cy, a0: Math.atan2(p.y - cy, p.x - cx), orig: items.map(it => JSON.parse(JSON.stringify(it))),
+        centers: items.map(rotCenter), before: JSON.stringify(D) };
+    }
+    drag.pointerId = ev.pointerId; art.setPointerCapture(ev.pointerId);
+    return;
+  }
   if (tool === 'select') {
     const hnd = ev.target.closest('.hnd');
     if (hnd && sel.length === 1 && !readOnly) {
@@ -1260,15 +1368,22 @@ function onDown(ev) {
       const g = ev.target.closest('[data-id]');
       const id = g ? g.dataset.id : null;
       if (!id) {   // the background: a selection frame (as in Mini UI Designer)
+        rotMode = false; pivot = null;
         drag = { kind: 'marquee', start: p, cx: ev.clientX, cy: ev.clientY, base: ev.shiftKey ? sel.slice() : [], pointerId: ev.pointerId };
         art.setPointerCapture(ev.pointerId);
         return;
       }
-      if (ev.shiftKey) { sel = sel.includes(id) ? sel.filter(s => s !== id) : [...sel, id]; render(); return; }
-      if (!sel.includes(id)) sel = [id];
+      if (ev.shiftKey) { sel = sel.includes(id) ? sel.filter(s => s !== id) : [...sel, id]; pivot = null; render(); return; }
+      // A double-click on a text edits it. (The press builds the canvas again, so the browser sends no dblclick here.)
+      const dbl = lastItemPress && lastItemPress.id === id && ev.timeStamp - lastItemPress.t < DBL_MS;
+      lastItemPress = { id, t: ev.timeStamp };
+      const tx = byId(id);
+      if (dbl && tx.type === 'text' && !tx.locked && !readOnly) { lastItemPress = null; editTextItem(tx); return; }
+      const wasSel = sel.includes(id);   // a second click on the selection switches resize and rotate handles
+      if (!wasSel) { sel = [id]; rotMode = false; pivot = null; }
       if (readOnly) { render(); return; }
       const movable = selItems().filter(it => !it.locked);
-      drag = { kind: 'move', start: p, orig: movable.map(it => JSON.parse(JSON.stringify(it))), box: unionBox(movable.map(bboxOf)), before: JSON.stringify(D), moved: false };
+      drag = { kind: 'move', start: p, orig: movable.map(it => JSON.parse(JSON.stringify(it))), box: unionBox(movable.map(worldBox)), before: JSON.stringify(D), moved: false, wasSel };
       render();
     }
   } else if (tool === 'path') {
@@ -1328,6 +1443,35 @@ function onMove(ev) {
     }
     return;
   }
+  if ((drag.kind === 'pivot' || drag.kind === 'rotate') && !drag.moved) {
+    if (Math.hypot(p.x - drag.start.x, p.y - drag.start.y) * spu() < CLICK_SIZE_PX) return;   // a dead zone, as for a move
+    drag.moved = true;
+  }
+  if (drag.kind === 'pivot') {
+    const q = snapPoint(p); pivot = { x: q.x, y: q.y };
+    guideTip(ev, 'Center ' + shown(q.x) + ', ' + shown(q.y) + ' ' + D.unit);
+    renderOverlay(); return;
+  }
+  if (drag.kind === 'rotate') {
+    let delta = (Math.atan2(p.y - drag.cy, p.x - drag.cx) - drag.a0) / RAD_PER_DEG;
+    const one = drag.orig.length === 1, r0 = one ? drag.orig[0].rot || 0 : 0;
+    // Shift: one item gets a final angle on the step; several items turn by a step.
+    if (ev.shiftKey) delta = one ? Math.round((r0 + delta) / ROT_SNAP_DEG) * ROT_SNAP_DEG - r0 : Math.round(delta / ROT_SNAP_DEG) * ROT_SNAP_DEG;
+    drag.orig.forEach((o, i) => {
+      const it = byId(o.id); if (!it) return;
+      Object.assign(it, JSON.parse(JSON.stringify(o)));
+      // The item turns around the rotation center: its own center goes round, and its angle grows by delta.
+      const [cx, cy] = drag.centers[i], [nx, ny] = rotPt(cx, cy, drag.cx, drag.cy, delta);
+      if (it.type === 'line' || it.type === 'path') { bakeRot(it, delta, drag.cx, drag.cy); return; }
+      moveItem(it, nx - cx, ny - cy);
+      const a = normDeg((o.rot || 0) + delta);
+      if (a) it.rot = a; else delete it.rot;
+    });
+    document.body.classList.add('rotating');
+    guideTip(ev, one ? uiDeg(byId(drag.orig[0].id) ? byId(drag.orig[0].id).rot || 0 : 0) + '°' : 'Δ ' + normDeg(-delta) + '°');
+    renderShapes(); renderOverlay();
+    return;
+  }
   if (drag.kind === 'move') {
     let dx = p.x - drag.start.x, dy = p.y - drag.start.y;
     if (!drag.moved && Math.hypot(dx, dy) * spu() < CLICK_SIZE_PX) return;
@@ -1336,11 +1480,14 @@ function onMove(ev) {
     let lockX = false, lockY = false;
     if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) { dy = 0; lockY = true; } else { dx = 0; lockX = true; } }   // move on one axis
     if (drag.box) ({ dx, dy } = snapBox(drag.box, dx, dy, new Set(drag.orig.map(o => o.id)), lockX, lockY));
+    drag.last = { dx, dy };
     for (const o of drag.orig) { const it = byId(o.id); if (!it) continue; Object.assign(it, JSON.parse(JSON.stringify(o))); moveItem(it, dx, dy); }
     renderShapes(); renderOverlay();
   } else if (drag.kind === 'resize') {
     const axes = (/[ew]/.test(drag.h) ? 'x' : '') + (/[ns]/.test(drag.h) ? 'y' : '');
-    const it = byId(drag.orig.id), ob = drag.ob, q = snapPoint(p, new Set([drag.orig.id]), axes);
+    const it = byId(drag.orig.id), ob = drag.ob, rot = drag.orig.rot || 0, c0 = centerOf(ob);
+    // A turned item: the pointer goes into the item's own (unturned) frame, and there is no snapping.
+    const q = rot ? (([x, y]) => ({ x, y }))(rotPt(p.x, p.y, c0[0], c0[1], -rot)) : snapPoint(p, new Set([drag.orig.id]), axes);
     let x0 = ob.x, y0 = ob.y, x1 = ob.x + ob.w, y1 = ob.y + ob.h;
     if (drag.h.includes('w')) x0 = q.x; if (drag.h.includes('e')) x1 = q.x;
     if (drag.h.includes('n')) y0 = q.y; if (drag.h.includes('s')) y1 = q.y;
@@ -1352,6 +1499,11 @@ function onMove(ev) {
       if (drag.h.includes('n')) y0 = y1 - nh; else y1 = y0 + nh;
     }
     scaleItem(it, drag.orig, ob, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+    if (rot) {   // the opposite side or corner keeps its place on the screen
+      const ax = drag.h.includes('w') ? ob.x + ob.w : drag.h.includes('e') ? ob.x : c0[0];
+      const ay = drag.h.includes('n') ? ob.y + ob.h : drag.h.includes('s') ? ob.y : c0[1];
+      keepAnchor(it, ax, ay, c0);
+    }
     renderShapes(); renderOverlay();
   } else if (drag.kind === 'draw') {
     const q = snapPoint(p), s = drag.start;
@@ -1376,7 +1528,12 @@ function onUp(ev) {
   try { art.releasePointerCapture(ev.pointerId); } catch (e) { /* no capture */ }
   if (d.kind === 'pan') { scroll.classList.remove('panning'); releaseHeld(); return; }
   if (d.kind === 'guide' || d.kind === 'newguide') { endGuide(d, ev); releaseHeld(); return; }
-  if (d.kind === 'move' || d.kind === 'resize') {
+  document.body.classList.remove('rotating'); guideTip(null);
+  // A click (no move) on the rotation center is a click on the selection: it switches back to resize handles.
+  if (d.kind === 'pivot' || (d.kind === 'rotate' && !d.moved)) { if (!d.moved && d.kind === 'pivot') rotMode = false; render(); releaseHeld(); return; }
+  if (d.kind === 'move' && !d.moved && d.wasSel && !ev.shiftKey) { rotMode = !rotMode; setModeStatus(); render(); releaseHeld(); return; }
+  if (d.kind === 'move' && d.moved && pivot && d.last) pivot = { x: rnd(pivot.x + d.last.dx), y: rnd(pivot.y + d.last.dy) };   // the center goes with the selection
+  if (d.kind === 'move' || d.kind === 'resize' || d.kind === 'rotate') {
     if (JSON.stringify(D) !== d.before) { if (breaksLimits(d.before)) { D = JSON.parse(d.before); sel = sel.filter(byId); } else { pushUndo(d.before); scheduleSave(); } }
     render();
     releaseHeld();
@@ -1403,7 +1560,10 @@ function onDbl(ev) {
   if (gd && !readOnly) { const [axis, i] = gd.dataset.guide.split(':'); editGuide(axis, +i); return; }
   const g = ev.target.closest('[data-id]');
   const it = g && byId(g.dataset.id);
-  if (it && it.type === 'text' && !it.locked && !readOnly) editText(it.text, text => { if (byId(it.id)) change(() => { byId(it.id).text = text; }); else toast('Not done: the item is no longer there.'); });
+  if (it && it.type === 'text' && !it.locked && !readOnly) editTextItem(it);
+}
+function editTextItem(it) {
+  editText(it.text, text => { if (byId(it.id)) change(() => { byId(it.id).text = text; }); else toast('Not done: the item is no longer there.'); });
 }
 
 // Guides: a drag from a ruler makes a guide; a guide dragged back onto its ruler goes away.
@@ -1503,7 +1663,7 @@ function moveMarquee(d, p, ev) {
   Object.assign(mq.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: hh + 'px' }); mq.hidden = false;
   const box = { x: Math.min(d.start.x, p.x), y: Math.min(d.start.y, p.y), w: Math.abs(p.x - d.start.x), h: Math.abs(p.y - d.start.y) };
   const hit = D.items.filter(it => !it.hidden && !it.locked).filter(it => {
-    const b = bboxOf(it);
+    const b = worldBox(it);
     return b.x <= box.x + box.w && b.x + b.w >= box.x && b.y <= box.y + box.h && b.y + b.h >= box.y;
   }).map(it => it.id);
   sel = [...new Set([...d.base, ...hit])];
@@ -1553,6 +1713,16 @@ function simplify(pts, tol) {
   }
   return pts.filter((_, i) => keep[i]);
 }
+// Esc or a pointer cancel during a move, resize, turn or center drag: everything goes back to the start.
+function cancelEditDrag() {
+  const d = drag; drag = null;
+  if (d.before) D = JSON.parse(d.before);
+  if (d.kind === 'pivot') pivot = d.pivot0 || null;
+  snapLines = { x: [], y: [] };
+  document.body.classList.remove('dragging', 'rotating'); guideTip(null);
+  try { art.releasePointerCapture(d.pointerId); } catch (e) { /* no capture */ }
+  render(); releaseHeld();
+}
 function cancelPencil() {
   const d = drag; drag = null;
   if (d.line) d.line.remove();
@@ -1590,7 +1760,10 @@ function finishPath(closed) {
   setTool('select');
 }
 
+// Status line text for rotate mode, so that the mode can be found (as CorelDRAW does).
+function setModeStatus() { setStatus(rotMode ? 'Rotate: drag a round handle; drag ⊕ to move the center. Click the selection again: resize.' : 'Resize: click the selection again to rotate.'); }
 function setTool(t) {
+  if (t !== 'select' && rotMode) { rotMode = false; setModeStatus(); }
   if (draft && t !== 'path') { draft = null; hover = null; }
   tool = t;
   for (const b of document.querySelectorAll('#tools .pick')) b.setAttribute('aria-pressed', String(b.dataset.tool === t));
@@ -1790,6 +1963,11 @@ function renderInspect() {
   const C = rnd(lim(COORD_MAX_PX));
   const nf = (k, label, min = -C) => g.append(numField(label, it[k], v => setProp(id, k, v), { min, max: C }));
   if (it.type === 'rect') nf('rx', 'Corner radius', 0);
+  if (it.type !== 'line' && it.type !== 'path') {   // lines and paths keep their turn in the points
+    const fr = numField('Rotation (°)', uiDeg(it.rot || 0), v => change(() => { const x = byId(id), a = normDeg(-v); if (a) x.rot = a; else delete x.rot; }), { min: -FULL_TURN_DEG, max: FULL_TURN_DEG });
+    fr.title = 'Counter-clockwise, around the ' + (it.type === 'text' ? 'anchor point' : 'center of the box') + '.';
+    g.append(fr);
+  }
   if (it.type === 'polygon') g.append(numField('Sides', it.n, v => setProp(id, 'n', v), { min: SIDES_MIN, max: SIDES_MAX, step: '1', int: true }));
   if (it.type === 'line') { nf('x1', 'X1'); nf('y1', 'Y1'); nf('x2', 'X2'); nf('y2', 'Y2'); }
   if (it.type === 'text') { nf('x', 'Anchor X'); nf('y', 'Base line Y'); }
@@ -1830,7 +2008,9 @@ function renderInspect() {
 // A new X or Y moves the items. A new W or H scales them; the reference point stays.
 function geometryBlock(items) {
   // Locked items do not move or scale, so the box holds only the movable items.
-  const box = unionBox(items.filter(it => !it.locked).map(bboxOf));
+  const free = items.filter(it => !it.locked), one = free.length === 1;
+  // One item: its own box (also when turned). Several: the box of what shows.
+  const box = unionBox(free.map(one ? bboxOf : worldBox));
   const wrap = h('div', {});
   const pick = h('div', { class: 'refpt', role: 'group', 'aria-label': 'Reference point' });
   const names = [['top', 0], ['middle', 0.5], ['bottom', 1]], cols = [['left', 0], ['center', 0.5], ['right', 1]];
@@ -1843,7 +2023,8 @@ function geometryBlock(items) {
   const C = rnd(lim(COORD_MAX_PX));
   const rx = box.x + box.w * refPt.fx, ry = box.y + box.h * refPt.fy;
   const movable = () => items.map(it => byId(it.id)).filter(it => it && !it.locked);
-  const scalable = items.some(it => it.type !== 'text' && !it.locked);
+  // Turned items in a group cannot scale on one axis without a skew: then W and H are off.
+  const scalable = items.some(it => it.type !== 'text' && !it.locked) && (one || !free.some(it => it.rot));
   const scale = (nw, nh) => change(() => {
     const nb = { x: rx - nw * refPt.fx, y: ry - nh * refPt.fy, w: nw, h: nh };
     for (const it of movable()) {
@@ -1851,7 +2032,10 @@ function geometryBlock(items) {
       if (it.type === 'text') {   // text keeps its size: only its reference position follows the box
         const b = bboxOf(it), sx = box.w ? nw / box.w : 1, sy = box.h ? nh / box.h : 1;
         moveItem(it, nb.x + (b.x - box.x) * sx - b.x, nb.y + (b.y - box.y) * sy - b.y);
-      } else scaleItem(it, orig, box, nb);
+      } else {
+        scaleItem(it, orig, box, nb);
+        keepAnchor(it, rx, ry, centerOf(box));   // a turned item: the reference point keeps its place on the screen
+      }
     }
   });
   // A size of 0 would put all items on one line, and the field would then be off: so the minimum is above 0.
@@ -1861,8 +2045,8 @@ function geometryBlock(items) {
   if (!scalable || box.w === 0) fw.querySelector('input').disabled = true;
   if (!scalable || box.h === 0) fh.querySelector('input').disabled = true;
   wrap.append(h('div', { class: 'fgrid' },
-    numField('X', rnd(rx), v => change(() => { for (const it of movable()) moveItem(it, v - rx, 0); }), { min: -C, max: C }),
-    numField('Y', rnd(ry), v => change(() => { for (const it of movable()) moveItem(it, 0, v - ry); }), { min: -C, max: C }),
+    numField('X', rnd(rx), v => { change(() => { for (const it of movable()) moveItem(it, v - rx, 0); }); if (pivot) pivot = { x: rnd(pivot.x + v - rx), y: pivot.y }; }, { min: -C, max: C }),
+    numField('Y', rnd(ry), v => { change(() => { for (const it of movable()) moveItem(it, 0, v - ry); }); if (pivot) pivot = { x: pivot.x, y: rnd(pivot.y + v - ry) }; }, { min: -C, max: C }),
     fw, fh));
   return wrap;
 }
@@ -1917,11 +2101,11 @@ function removeSel() {
 }
 function align(mode) {
   const items = selItems().filter(it => !it.locked);
-  const all = unionBox(items.map(bboxOf));
+  const all = unionBox(items.map(worldBox));
   if (!all) return;
   change(() => {
     for (const it of items) {
-      const b = bboxOf(it);
+      const b = worldBox(it);
       let dx = 0, dy = 0;
       if (mode === 'l') dx = all.x - b.x; if (mode === 'r') dx = all.x + all.w - b.x - b.w; if (mode === 'c') dx = all.x + all.w / 2 - b.x - b.w / 2;
       if (mode === 't') dy = all.y - b.y; if (mode === 'b') dy = all.y + all.h - b.y - b.h; if (mode === 'm') dy = all.y + all.h / 2 - b.y - b.h / 2;
@@ -2092,7 +2276,7 @@ function openKeys() {
   const groups = [
     ['Tools', [['V R E Y N L P B T', 'Select, rectangle, ellipse, triangle, polygon, line, path, pencil, text'], ['Shift+drag', 'Square, circle, 45° line, keep the ratio'],
       ['Enter, double-click', 'Finish a path; edit a text'], ['Esc', 'Cancel a drag, a path or a stroke']]],
-    ['Select', [['Click, Shift+click', 'Select, add to the selection'], ['Drag on the background', 'Select with a frame'], [M + '+A', 'Select all'], ['Esc', 'Clear the selection']]],
+    ['Select', [['Click, Shift+click', 'Select, add to the selection'], ['Click the selection again', 'Rotate handles and rotation center (again: resize handles)'], ['Drag on the background', 'Select with a frame'], [M + '+A', 'Select all'], ['Esc', 'Clear the selection']]],
     ['Edit', [['Del, Backspace', 'Delete the selection'], [M + '+D', 'Duplicate'], [M + '+] [ (+Shift)', 'Forward, backward (front, back)'], [M + '+Z, ' + M + '+Shift+Z', 'Undo, redo']]],
     ['Move and size', [['Drag, Shift+drag', 'Move; move on one axis'], ['Arrows, Shift+arrows', 'Move a small step, a large step (1 px, 10 px as a round value in the drawing unit)']]],
     ['View', [['Space+drag, middle drag', 'Pan'], [M + '+wheel, ' + M + ' + / −', 'Zoom'], [M + '+0', 'Zoom 100 %'], ['G', 'Show or hide the grid'],
@@ -2108,6 +2292,7 @@ function onKey(ev) {
   if (!$('#dlg').hidden) { if (ev.key === 'Escape') closeDlg(); return; }
   if (ev.key === 'Escape' && drag && (drag.kind === 'guide' || drag.kind === 'newguide')) { cancelGuideDrag(); return; }
   if (ev.key === 'Escape' && drag && drag.kind === 'pencil') { cancelPencil(); return; }
+  if (ev.key === 'Escape' && drag && ['move', 'resize', 'rotate', 'pivot'].includes(drag.kind)) { cancelEditDrag(); return; }
   if (ev.key === 'Escape' && drag && drag.kind === 'marquee') { const d = drag; drag = null; endMarquee(d, ev, true); return; }
   const t = ev.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
@@ -2136,6 +2321,7 @@ function onKey(ev) {
     const s = fromPx(ev.shiftKey ? NUDGE_BIG_PX : NUDGE_PX);
     const dx = k === 'ArrowLeft' ? -s : k === 'ArrowRight' ? s : 0, dy = k === 'ArrowUp' ? -s : k === 'ArrowDown' ? s : 0;
     change(() => { for (const it of selItems()) if (!it.locked) moveItem(it, dx, dy); });
+    if (pivot) pivot = { x: rnd(pivot.x + dx), y: rnd(pivot.y + dy) };
     return;
   }
   if (k === '?') { openKeys(); return; }
