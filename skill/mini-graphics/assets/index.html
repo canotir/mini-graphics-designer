@@ -1947,7 +1947,9 @@ function renderInspect() {
     return;
   }
   if (items.length > 1) {
-    pane.append(h('div', { class: 'insp-name', text: items.length + ' items' }), geometryBlock(items),
+    const gb = geometryBlock(items);
+    gb.append(h('div', { class: 'fgrid' }, rotateByField()));
+    pane.append(h('div', { class: 'insp-name', text: items.length + ' items' }), gb,
       h('div', { class: 'grp', text: 'Actions' }), arrangeActs(),
       h('div', { class: 'grp', text: 'Align' }), alignActs());
     return;
@@ -1967,7 +1969,7 @@ function renderInspect() {
     const fr = numField('Rotation (°)', uiDeg(it.rot || 0), v => change(() => { const x = byId(id), a = normDeg(-v); if (a) x.rot = a; else delete x.rot; }), { min: -FULL_TURN_DEG, max: FULL_TURN_DEG });
     fr.title = 'Counter-clockwise, around the ' + (it.type === 'text' ? 'anchor point' : 'center of the box') + '.';
     g.append(fr);
-  }
+  } else g.append(rotateByField());   // lines and paths store no angle: they turn by a value
   if (it.type === 'polygon') g.append(numField('Sides', it.n, v => setProp(id, 'n', v), { min: SIDES_MIN, max: SIDES_MAX, step: '1', int: true }));
   if (it.type === 'line') { nf('x1', 'X1'); nf('y1', 'Y1'); nf('x2', 'X2'); nf('y2', 'Y2'); }
   if (it.type === 'text') { nf('x', 'Anchor X'); nf('y', 'Base line Y'); }
@@ -2052,6 +2054,28 @@ function geometryBlock(items) {
 }
 
 // Actions in labeled groups; Delete stands apart below a line (as in Mini UI Designer).
+// Turns the selection by a value (counter-clockwise, as the UI counts) around the rotation center. The field then shows 0 again.
+function rotateByField() {
+  const f = numField('Rotate by (°)', 0, v => { if (v) rotateSel(-v); }, { min: -FULL_TURN_DEG, max: FULL_TURN_DEG });
+  f.title = 'Counter-clockwise, around the rotation center (the center of the selection, or ⊕ in rotate mode).';
+  return f;
+}
+// Turns the unlocked visible items by delta degrees (clockwise, as the data counts) around the rotation center.
+function rotateSel(delta) {
+  const items = visibleSel().filter(it => !it.locked);
+  if (!items.length) return;
+  const [px0, py0] = pivotPt(visibleSel());
+  const centers = items.map(rotCenter);
+  change(() => items.forEach((o, i) => {
+    const it = byId(o.id);
+    if (it.type === 'line' || it.type === 'path') { bakeRot(it, delta, px0, py0); return; }
+    const [cx, cy] = centers[i], [nx, ny] = rotPt(cx, cy, px0, py0, delta);
+    moveItem(it, nx - cx, ny - cy);
+    const a = normDeg((it.rot || 0) + delta);
+    if (a) it.rot = a; else delete it.rot;
+  }));
+}
+
 function arrangeActs() {
   const b = (label, title, fn, danger) => h('button', { type: 'button', class: 'btn sm' + (danger ? ' danger' : ''), title, disabled: readOnly, onclick: fn }, label);
   return h('div', {},

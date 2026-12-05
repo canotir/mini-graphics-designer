@@ -218,6 +218,18 @@ class Rotate(PageTest):
         w = self.page.locator('#pane-inspect label.fld', has_text='W').first.locator('input')
         self.assertTrue(w.is_disabled())
 
+    def test_rotate_by_field_for_line_and_several_items(self):
+        self.js("change(() => { D.items.push({id: 'l', type: 'line', x1: 400, y1: 100, x2: 600, y2: 100, fill: 'none', stroke: '#000000', sw: 2, opacity: 1}); }); sel = ['l']; render()")
+        f = self.page.locator('#pane-inspect label.fld', has_text='Rotate by').locator('input')
+        f.fill('90'); f.press('Tab')   # counter-clockwise on the screen
+        l = self.js("byId('l')")
+        self.assertEqual((l['x1'], l['y1'], l['x2'], l['y2']), (500, 200, 500, 0))
+        self.assertEqual(self.page.locator('#pane-inspect label.fld', has_text='Rotate by').locator('input').input_value(), '0')
+        self.js("sel = ['a', 'l']; render()")
+        f = self.page.locator('#pane-inspect label.fld', has_text='Rotate by').locator('input')
+        f.fill('-90'); f.press('Tab')
+        self.assertEqual(self.js("byId('a').rot"), 90)
+
 
 if __name__ == '__main__':
     unittest.main()
