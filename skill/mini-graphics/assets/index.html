@@ -290,6 +290,12 @@ const RATIO_LABELS = { free: 'Free', '1:1': '1:1', '4:3': '4:3', '3:2': '3:2', '
 const PAPERS = { A3: ['mm', 297, 420, 'A'], A4: ['mm', 210, 297, 'A'], A5: ['mm', 148, 210, 'A'], Letter: ['in', 8.5, 11, 'free'] };
 const ITEMS_MAX = 5000;
 const POINTS_MAX = 2000;
+const SIDES_MIN = 3, SIDES_MAX = 64;      // sides of a regular polygon
+const DEFAULT_SIDES = 6;                  // sides of a new polygon
+const PREVIEW_STROKE_PX = 2;              // screen width of a path or pencil stroke in progress
+const PENCIL_TOL_PX = 1.5;                // pencil: screen distance that the simplified line may differ from the stroke
+const PENCIL_TOL_STEPS = 30;              // pencil: bisection steps for the smallest tolerance that fits in POINTS_MAX
+const CLOSE_MIN_LEN_PX = 40;              // pencil: a stroke must be at least this long on the screen to close
 const TEXT_MAX_CHARS = 2000;
 const NAME_MAX_CHARS = 80;
 const UNDO_MAX = 100;
@@ -340,7 +346,7 @@ const ZOOM_EPS = 1e-9;                    // float tolerance when the zoom is co
 // Small zooms let a large drawing (up to SIZE_MAX_PX) fit on the screen.
 const ZOOMS = [0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
 const FONTS = { sans: 'system-ui, sans-serif', serif: 'Georgia, serif', mono: 'ui-monospace, monospace' };
-const TYPES = ['rect', 'ellipse', 'line', 'path', 'text'];
+const TYPES = ['rect', 'ellipse', 'triangle', 'polygon', 'line', 'path', 'text'];
 const SWATCHES = ['none', '#000000', '#ffffff', '#1f2328', '#57606a', '#d8dde3',
   '#c62828', '#ef6c00', '#f9a825', '#2e7d32', '#0e7c86', '#1660e8', '#3730a3', '#8e24aa', '#d6198a', '#795548', '#4f8cf7', '#a5d6a7'];
 
@@ -355,6 +361,9 @@ const ICONS = {
   line: 'M5 19L19 5',
   path: 'M4 18l5-11 5 7 6-9',
   text: 'M5 6V4h14v2M12 4v16M9 20h6',
+  triangle: 'M12 4l9 16H3z',
+  polygon: 'M12 3l8 5v8l-8 5-8-5V8z',
+  pencil: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4',
   undo: 'M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3',
   redo: 'M15 14l5-5-5-5M20 9H9a5 5 0 000 10h3',
   eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 110 6 3 3 0 010-6z',
@@ -364,8 +373,11 @@ const TOOLS = [
   { id: 'select', label: 'Select', key: 'V', hint: 'Click: select. Shift+click: add to the selection. Drag: move. Handles: resize.' },
   { id: 'rect', label: 'Rectangle', key: 'R', hint: 'Drag a box. Click: a 100 px square.' },
   { id: 'ellipse', label: 'Ellipse', key: 'E', hint: 'Drag a box. Click: a 100 px circle.' },
+  { id: 'triangle', label: 'Triangle', key: 'Y', hint: 'Drag a box: the tip is at the top center. Click: a ' + DEFAULT_BOX_PX + ' px triangle (in px; a round value in other units).' },
+  { id: 'polygon', label: 'Polygon', key: 'N', hint: 'Drag a box: a regular polygon in it (' + DEFAULT_SIDES + ' sides; change the sides in Inspect). Click: ' + DEFAULT_BOX_PX + ' px.' },
   { id: 'line', label: 'Line', key: 'L', hint: 'Drag from the start to the end.' },
   { id: 'path', label: 'Path', key: 'P', hint: 'Click the points. Click the first point: closed shape. Double-click or Enter: open line. Backspace: last point off. Esc: cancel.' },
+  { id: 'pencil', label: 'Pencil', key: 'B', hint: 'Draw free lines. The line keeps its form with fewer points (straight parts, no curves). End near the start: closed shape.' },
   { id: 'text', label: 'Text', key: 'T', hint: 'Click the anchor point of the text, on its base line.' },
 ];
 
@@ -495,7 +507,7 @@ function cleanView(raw, problems) {
 
 const ITEM_KEYS = {
   common: ['id', 'type', 'name', 'hidden', 'locked', 'fill', 'stroke', 'sw', 'opacity'],
-  rect: ['x', 'y', 'w', 'h', 'rx'], ellipse: ['x', 'y', 'w', 'h'], line: ['x1', 'y1', 'x2', 'y2'],
+  rect: ['x', 'y', 'w', 'h', 'rx'], ellipse: ['x', 'y', 'w', 'h'], triangle: ['x', 'y', 'w', 'h'], polygon: ['x', 'y', 'w', 'h', 'n'], line: ['x1', 'y1', 'x2', 'y2'],
   path: ['pts', 'closed'], text: ['x', 'y', 'text', 'size', 'font', 'weight', 'anchor'],
 };
 
@@ -511,8 +523,9 @@ function cleanItem(it, i, seen, problems, unit) {
   const C = lim(COORD_MAX_PX, unit) * (1 + LIMIT_TOL);
   const need = (keys, a, b) => { for (const k of keys) { if (!isNum(it[k], a, b)) return false; o[k] = rnd(it[k]); } return true; };
   switch (it.type) {
-    case 'rect': case 'ellipse':
+    case 'rect': case 'ellipse': case 'triangle': case 'polygon':
       if (!need(['x', 'y'], -C, C) || !need(['w', 'h'], 0, C)) return bad('x, y, w, h must be numbers (w, h 0 or more).');
+      if (it.type === 'polygon') o.n = pickVal(it.n, Number.isInteger(it.n) && it.n >= SIDES_MIN && it.n <= SIDES_MAX, it.n, DEFAULT_SIDES, 'n', where, problems);
       if (it.type === 'rect' && it.rx !== undefined) { if (isNum(it.rx, 0, C)) o.rx = rnd(it.rx); else problems.push(where + ': rx left out.'); }
       break;
     case 'line':
@@ -581,7 +594,7 @@ function sampleDrawing() {
 
 function bboxOf(it) {
   switch (it.type) {
-    case 'rect': case 'ellipse': return { x: it.x, y: it.y, w: it.w, h: it.h };
+    case 'rect': case 'ellipse': case 'triangle': case 'polygon': return { x: it.x, y: it.y, w: it.w, h: it.h };
     case 'line': return boxOfPts([[it.x1, it.y1], [it.x2, it.y2]]);
     case 'path': return boxOfPts(it.pts);
     case 'text': {
@@ -605,7 +618,7 @@ function unionBox(boxes) {
 }
 function moveItem(it, dx, dy) {
   switch (it.type) {
-    case 'rect': case 'ellipse': case 'text': it.x = rnd(it.x + dx); it.y = rnd(it.y + dy); break;
+    case 'rect': case 'ellipse': case 'triangle': case 'polygon': case 'text': it.x = rnd(it.x + dx); it.y = rnd(it.y + dy); break;
     case 'line': it.x1 = rnd(it.x1 + dx); it.y1 = rnd(it.y1 + dy); it.x2 = rnd(it.x2 + dx); it.y2 = rnd(it.y2 + dy); break;
     case 'path': it.pts = it.pts.map(([x, y]) => [rnd(x + dx), rnd(y + dy)]); break;
   }
@@ -615,7 +628,7 @@ function scaleItem(it, orig, ob, nb) {
   const sx = ob.w ? nb.w / ob.w : 1, sy = ob.h ? nb.h / ob.h : 1;
   const fx = x => rnd(nb.x + (x - ob.x) * sx), fy = y => rnd(nb.y + (y - ob.y) * sy);
   switch (it.type) {
-    case 'rect': case 'ellipse': {
+    case 'rect': case 'ellipse': case 'triangle': case 'polygon': {
       const xa = fx(orig.x), xb = fx(orig.x + orig.w), ya = fy(orig.y), yb = fy(orig.y + orig.h);
       it.x = Math.min(xa, xb); it.y = Math.min(ya, yb); it.w = rnd(Math.abs(xb - xa)); it.h = rnd(Math.abs(yb - ya));
       break;
@@ -627,12 +640,25 @@ function scaleItem(it, orig, ob, nb) {
 
 // ================================================================ rendering
 
+// Corner points of a triangle (tip at the top center of its box) or of a regular polygon (in the ellipse of its box,
+// first corner at the top).
+function shapePoints(it) {
+  if (it.type === 'triangle') return [[rnd(it.x + it.w / 2), it.y], [rnd(it.x + it.w), rnd(it.y + it.h)], [it.x, rnd(it.y + it.h)]];
+  const cx = it.x + it.w / 2, cy = it.y + it.h / 2, pts = [];
+  for (let i = 0; i < it.n; i++) {
+    const a = -Math.PI / 2 + i * 2 * Math.PI / it.n;
+    pts.push([rnd(cx + it.w / 2 * Math.cos(a)), rnd(cy + it.h / 2 * Math.sin(a))]);
+  }
+  return pts;
+}
+
 // Builds the SVG element of one item. Text goes in as text, never as markup.
 function shapeEl(it) {
   let e;
   switch (it.type) {
     case 'rect': e = svgEl('rect', { x: it.x, y: it.y, width: it.w, height: it.h, rx: it.rx || null }); break;
     case 'ellipse': e = svgEl('ellipse', { cx: rnd(it.x + it.w / 2), cy: rnd(it.y + it.h / 2), rx: rnd(it.w / 2), ry: rnd(it.h / 2) }); break;
+    case 'triangle': case 'polygon': e = svgEl('polygon', { points: shapePoints(it).map(p => p.join(',')).join(' '), 'stroke-linejoin': 'round' }); break;
     case 'line': e = svgEl('line', { x1: it.x1, y1: it.y1, x2: it.x2, y2: it.y2, 'stroke-linecap': 'round' }); break;
     case 'path': e = svgEl(it.closed ? 'polygon' : 'polyline', { points: it.pts.map(p => p.join(',')).join(' '), 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }); break;
     case 'text': {
@@ -856,7 +882,10 @@ function buildCanvas() {
   art.addEventListener('pointerdown', onDown);
   art.addEventListener('pointermove', onMove);
   art.addEventListener('pointerup', onUp);
-  art.addEventListener('pointercancel', ev => { if (drag && drag.kind === 'guide') cancelGuideDrag(); else onUp(ev); });
+  art.addEventListener('pointercancel', ev => {
+    if (otherPointer(ev)) return;
+    if (drag && drag.kind === 'guide') cancelGuideDrag(); else if (drag && drag.kind === 'pencil') cancelPencil(); else onUp(ev);
+  });
   art.addEventListener('dblclick', onDbl);
 }
 
@@ -924,6 +953,8 @@ function renderOverlay() {
       gOver.appendChild(svgEl('rect', { class: 'hnd', 'data-h': k, x: b.x + b.w * fx - s / 2, y: b.y + b.h * fy - s / 2, width: s, height: s, fill: '#ffffff', stroke: '#1660e8', 'stroke-width': px }));
     }
   }
+  // The pencil stroke in progress.
+  if (drag && drag.kind === 'pencil') gOver.appendChild(drag.line = svgEl('polyline', { points: drag.pts.map(q => q.join(',')).join(' '), fill: 'none', stroke: INK, 'stroke-width': PREVIEW_STROKE_PX * px, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'pointer-events': 'none' }));
   // A new guide in progress, from a ruler.
   if (drag && drag.kind === 'newguide' && drag.pos !== null) {
     const mm = MARGIN_PX / spu();
@@ -941,7 +972,7 @@ function renderOverlay() {
   }
   if (draft) {
     const pts = hover ? [...draft.pts, [hover.x, hover.y]] : draft.pts;
-    gOver.appendChild(svgEl('polyline', { points: pts.map(p => p.join(',')).join(' '), fill: 'none', stroke: '#1660e8', 'stroke-width': 2 * px, 'pointer-events': 'none' }));
+    gOver.appendChild(svgEl('polyline', { points: pts.map(p => p.join(',')).join(' '), fill: 'none', stroke: '#1660e8', 'stroke-width': PREVIEW_STROKE_PX * px, 'pointer-events': 'none' }));
     draft.pts.forEach((p, i) => gOver.appendChild(svgEl('circle', { cx: p[0], cy: p[1], r: (i ? POINT_R_PX : FIRST_POINT_R_PX) * px, fill: i ? '#1660e8' : '#ffffff', stroke: '#1660e8', 'stroke-width': px, 'pointer-events': 'none' })));
   }
 }
@@ -1077,6 +1108,9 @@ function snapBox(b, dx, dy, exclude, lockX, lockY) {
 
 let spaceDown = false;
 function onDown(ev) {
+  // One pointer at a time: a palm or a second finger must not break a pen stroke.
+  // A press of the same pointer means that its release was lost: then the old drag ends.
+  if (drag) { if (drag.pointerId === undefined || drag.pointerId === ev.pointerId) drag = null; else return; }
   if (ev.button === 1 || (ev.button === 0 && spaceDown)) { startPan(ev); return; }
   if (ev.button !== 0) return;
   art.focus({ preventScroll: true });
@@ -1124,18 +1158,38 @@ function onDown(ev) {
       setTool('select');
     });
     return;
+  } else if (tool === 'pencil') {
+    drag = { kind: 'pencil', pts: [[p.x, p.y]] };   // free hand: no snapping
   } else {
     drag = { kind: 'draw', start: snapPoint(p), temp: null };
   }
+  if (drag) drag.pointerId = ev.pointerId;
   art.setPointerCapture(ev.pointerId);
 }
 
+// Events of other pointers than the one of the drag are ignored.
+const otherPointer = ev => drag && drag.pointerId !== undefined && ev.pointerId !== drag.pointerId;
+
 function onMove(ev) {
+  if (otherPointer(ev)) return;
   if (drag && drag.kind === 'pan') { scroll.scrollLeft = drag.sl - (ev.clientX - drag.cx); scroll.scrollTop = drag.st - (ev.clientY - drag.cy); return; }
   const p = toDoc(ev);
   if (draft) { hover = snapPoint(p); renderOverlay(); }
   if (!drag) return;
   if (drag.kind === 'guide' || drag.kind === 'newguide') { moveGuide(drag, p); return; }
+  if (drag.kind === 'pencil') {
+    // Coalesced events give all points of a fast stroke, not only one point for each frame.
+    const evs = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [];
+    if (!drag.line || !drag.line.isConnected) renderOverlay();   // makes the preview line once
+    for (const e of evs.length ? evs : [ev]) {
+      const q = toDoc(e), l = drag.pts[drag.pts.length - 1];
+      if (q.x === l[0] && q.y === l[1]) continue;
+      drag.pts.push([q.x, q.y]);
+      const sp = art.createSVGPoint(); sp.x = q.x; sp.y = q.y;
+      drag.line.points.appendItem(sp);   // add to the line: building it again on each move is slow for long strokes
+    }
+    return;
+  }
   if (drag.kind === 'move') {
     let dx = p.x - drag.start.x, dy = p.y - drag.start.y;
     if (!drag.moved && Math.hypot(dx, dy) * spu() < CLICK_SIZE_PX) return;
@@ -1175,7 +1229,7 @@ function onMove(ev) {
 }
 
 function onUp(ev) {
-  if (!drag) return;
+  if (!drag || otherPointer(ev)) return;
   const d = drag; drag = null;
   snapLines = { x: [], y: [] };
   try { art.releasePointerCapture(ev.pointerId); } catch (e) { /* no capture */ }
@@ -1185,6 +1239,9 @@ function onUp(ev) {
     if (JSON.stringify(D) !== d.before) { if (breaksLimits(d.before)) { D = JSON.parse(d.before); sel = sel.filter(byId); } else { pushUndo(d.before); scheduleSave(); } }
     render();
     releaseHeld();
+  } else if (d.kind === 'pencil') {
+    setTimeout(releaseHeld, 0);
+    finishPencil(d.pts);
   } else if (d.kind === 'draw') {
     setTimeout(releaseHeld, 0);
     let it = d.temp;
@@ -1268,7 +1325,55 @@ function startPan(ev) {
 function makeShape(type, x0, y0, x1, y1) {
   const base = { id: newId(type), type, ...defaultsFor(type), opacity: 1 };
   if (type === 'line') return { ...base, x1: x0, y1: y0, x2: x1, y2: y1 };
+  if (type === 'polygon') base.n = DEFAULT_SIDES;
   return { ...base, x: Math.min(x0, x1), y: Math.min(y0, y1), w: rnd(Math.abs(x1 - x0)), h: rnd(Math.abs(y1 - y0)) };
+}
+
+// Ramer-Douglas-Peucker: keeps the points that are more than tol from the segment between kept points.
+// The distance is to the segment, not to the infinite line: a stroke that turns back keeps its turn point.
+function simplify(pts, tol) {
+  if (pts.length < 3) return pts.slice();
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    const [ax, ay] = pts[a], [bx, by] = pts[b], dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
+    let far = -1, dmax = tol;
+    for (let i = a + 1; i < b; i++) {
+      const [px, py] = pts[i];
+      const t = len ? clamp(((px - ax) * dx + (py - ay) * dy) / (len * len), 0, 1) : 0;
+      const d = Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+      if (d > dmax) { dmax = d; far = i; }
+    }
+    if (far >= 0) { keep[far] = 1; stack.push([a, far], [far, b]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+function cancelPencil() {
+  const d = drag; drag = null;
+  if (d.line) d.line.remove();
+  releaseHeld();
+}
+function finishPencil(raw) {
+  let tol = PENCIL_TOL_PX / spu(), pts = simplify(raw, tol);
+  if (pts.length > POINTS_MAX) {
+    // Too many points: find the smallest tolerance that fits (bisection), so that the stroke keeps as much form as it can.
+    let lo = tol, hi = tol;
+    while (simplify(raw, hi).length > POINTS_MAX) { lo = hi; hi *= 2; }
+    for (let i = 0; i < PENCIL_TOL_STEPS; i++) { const mid = (lo + hi) / 2; if (simplify(raw, mid).length > POINTS_MAX) lo = mid; else hi = mid; }
+    pts = simplify(raw, hi);
+    toast('The stroke had too many points: it has fewer details now.');
+  }
+  const f = pts[0], l = pts[pts.length - 1];
+  let len = 0;
+  for (let i = 1; i < raw.length; i++) len += Math.hypot(raw[i][0] - raw[i - 1][0], raw[i][1] - raw[i - 1][1]);
+  // A closed path needs 3 corners after the end point goes, and a stroke long enough to be a shape.
+  const closed = pts.length >= 4 && len * spu() >= CLOSE_MIN_LEN_PX && Math.hypot(f[0] - l[0], f[1] - l[1]) * spu() <= CLOSE_DIST_PX;
+  if (closed) pts.pop();
+  if (pts.length < 2 || Math.max(bboxOf({ type: 'path', pts }).w, bboxOf({ type: 'path', pts }).h) * spu() < CLICK_SIZE_PX) { render(); return; }
+  const it = { id: newId('path'), type: 'path', pts, closed, ...defaultsFor('path'), opacity: 1 };
+  if (closed) it.fill = SHAPE_FILL;   // as a closed path of the Path tool
+  change(() => { D.items.push(it); sel = [it.id]; });
 }
 
 function finishPath(closed) {
@@ -1356,7 +1461,7 @@ function numField(label, value, onSet, opts = {}) {
   const inp = h('input', { type: 'number', value: String(value), step: opts.step || 'any', min: opts.min, max: opts.max, 'aria-label': label, disabled: readOnly });
   inp.addEventListener('change', () => {
     const v = Number(inp.value);
-    const ok = inp.value !== '' && Number.isFinite(v) && (opts.min === undefined || v >= opts.min) && (opts.max === undefined || v <= opts.max);
+    const ok = inp.value !== '' && Number.isFinite(v) && (!opts.int || Number.isInteger(v)) && (opts.min === undefined || v >= opts.min) && (opts.max === undefined || v <= opts.max);
     inp.setAttribute('aria-invalid', String(!ok));
     if (ok) onSet(rnd(v));
   });
@@ -1469,6 +1574,7 @@ function renderInspect() {
   const C = rnd(lim(COORD_MAX_PX));
   const nf = (k, label, min = -C) => g.append(numField(label, it[k], v => setProp(id, k, v), { min, max: C }));
   if (it.type === 'rect') nf('rx', 'Corner radius', 0);
+  if (it.type === 'polygon') g.append(numField('Sides', it.n, v => setProp(id, 'n', v), { min: SIDES_MIN, max: SIDES_MAX, step: '1', int: true }));
   if (it.type === 'line') { nf('x1', 'X1'); nf('y1', 'Y1'); nf('x2', 'X2'); nf('y2', 'Y2'); }
   if (it.type === 'text') { nf('x', 'Anchor X'); nf('y', 'Base line Y'); }
   if (it.type === 'path') {
@@ -1665,7 +1771,7 @@ function openExport() {
   [h('button', { type: 'button', class: 'btn', onclick: download }, 'Download'), h('button', { type: 'button', class: 'btn primary', onclick: copy }, 'Copy')]);
 }
 function openKeys() {
-  const rows = [['V R E L P T', 'Tools: select, rectangle, ellipse, line, path, text'], ['Shift+drag', 'Square, circle, 45° line, move on one axis, keep ratio'],
+  const rows = [['V R E Y N L P B T', 'Tools: select, rectangle, ellipse, triangle, polygon, line, path, pencil, text'], ['Shift+drag', 'Square, circle, 45° line, move on one axis, keep ratio'],
     ['Space+drag, middle drag', 'Pan'], ['Ctrl+wheel, Ctrl + / −, Ctrl+0', 'Zoom, fit'], ['Arrows, Shift+arrows', 'Move a small step, a large step (1 px, 10 px as a round value in the drawing unit)'],
     ['Del, Backspace', 'Delete the selection'], ['Ctrl+D', 'Duplicate'], ['Ctrl+A', 'Select all'], ['Ctrl+] [ (+Shift)', 'Forward, backward (front, back)'],
     ['Ctrl+Z, Ctrl+Shift+Z', 'Undo, redo'], ['G', 'Show or hide the grid'], ['Enter, double-click', 'Finish a path; edit a text'], ['Esc', 'Cancel, clear the selection']];
@@ -1678,6 +1784,7 @@ function openKeys() {
 function onKey(ev) {
   if (!$('#dlg').hidden) { if (ev.key === 'Escape') closeDlg(); return; }
   if (ev.key === 'Escape' && drag && (drag.kind === 'guide' || drag.kind === 'newguide')) { cancelGuideDrag(); return; }
+  if (ev.key === 'Escape' && drag && drag.kind === 'pencil') { cancelPencil(); return; }
   const t = ev.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
   const mod = ev.ctrlKey || ev.metaKey, k = ev.key;

@@ -45,8 +45,10 @@ Approved by the owner on 2026-12-05.
 |---|---|
 | `rect` | `x`, `y`, `w`, `h`, `rx` (optional) |
 | `ellipse` | `x`, `y`, `w`, `h` (the bounding box) |
+| `triangle` | `x`, `y`, `w`, `h` (the box; the tip is at the top center) |
+| `polygon` | `x`, `y`, `w`, `h` (the box), `n`: 3 to 64 sides. A regular polygon in the ellipse of the box; the first corner is at the top. |
 | `line` | `x1`, `y1`, `x2`, `y2` |
-| `path` | `pts`: 2 to 2000 points `[x, y]`, `closed`: boolean |
+| `path` | `pts`: 2 to 2000 points `[x, y]`, `closed`: boolean. The pencil makes a path: the Ramer-Douglas-Peucker method keeps the points that are more than 1.5 screen px from the segment between kept points. A long stroke that ends near its start is closed and filled. The polygon box is the box of its ellipse: for an odd `n` the visible shape does not reach the bottom of the box. |
 | `text` | `x`, `y` (anchor point on the base line; `anchor` sets if it is the start, middle or end of the text), `text`, `size`, `font` (`sans`, `serif`, `mono`), `weight` (`normal`, `bold`), `anchor` (`start`, `middle`, `end`) |
 
 Fields of all items: `id` (`^[a-z0-9_-]{1,40}$`, unique), `type`, `name` (optional), `hidden`, `locked`, `fill` and `stroke` (hex color or `"none"`), `sw` (stroke width, drawing units), `opacity` (0 to 1). The page validates all data. It leaves out data that it does not know and shows it in the Problems panel.
