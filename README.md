@@ -14,8 +14,9 @@ Approved by the owner on 2026-12-05.
   - M2: drawing units (px, mm, cm, m, in, ft), ratio presets with a ratio lock, paper sizes.
   - M3: a 3×3 reference point; snapping to the page, objects, grid or guides, or no snapping; grid view on and off with an adjustable step; rulers and guide lines (as in Mini UI Designer).
   - M4: triangle, regular polygon, freehand pencil.
+  - M4b: UI parity with Mini UI Designer: resizable left and right panels, and controls, cursors and usability as in Mini UI. A dedicated UI/UX reviewer agent checks it.
   - M5: stack order by drag in Layers.
-  - M6: fill and stroke opacity.
+  - M6: outline and opacity: fill and stroke opacity; outline on the border, outside or inside (closed shapes); round or spiked (miter) corners.
   - M7: comments for Claude (as in the other mini-* pages).
   - M8: union, intersection, front minus back, back minus front, convex hull, close path (own implementation, no library).
 - **Out of scope:** the skill `/mini-graphics` (a later milestone), Claude changesets, several drawings, groups, rotation, Bézier curves, gradients, SVG import.
