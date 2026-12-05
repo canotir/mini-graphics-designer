@@ -16,7 +16,7 @@ class Snap(PageTest):
         self.js("change(() => { D.items.push(%s); })" % ', '.join(RECT % r for r in rects))
 
     def snap(self, **on):
-        self.js("setView(() => { V.snap = %s; })" % str({k: on.get(k, False) for k in ('page', 'objects', 'grid')}).replace('True', 'true').replace('False', 'false'))
+        self.js("setView(() => { V.snap = %s; })" % str({k: on.get(k, False) for k in ('page', 'objects', 'grid', 'guides')}).replace('True', 'true').replace('False', 'false'))
 
     def labels(self, label):
         return self.page.locator('#pane-inspect label.fld', has_text=re.compile('^' + re.escape(label) + '$'))
@@ -55,7 +55,7 @@ class Snap(PageTest):
     def test_none_switches_snapping_off(self):
         self.add(('a', 100, 100, 100, 50))
         self.page.click('#snap [data-snap=none]')
-        self.assertEqual(self.js('V.snap'), {'page': False, 'objects': False, 'grid': False})
+        self.assertEqual(self.js('V.snap'), {'page': False, 'objects': False, 'grid': False, 'guides': False})
         self.drag((150, 125), (447, 125))
         self.assertEqual(self.js("byId('a').x"), 397)
 

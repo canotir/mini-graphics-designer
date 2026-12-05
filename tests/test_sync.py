@@ -77,10 +77,10 @@ class Sync(PageTest):
 
     def test_remote_write_without_view_keeps_view(self):
         self.start()
-        self.js("setView(() => { V.grid = true; V.grid_px = 20; V.snap = {page: false, objects: false, grid: true}; })")
+        self.js("setView(() => { V.grid = true; V.guides = false; V.grid_px = 20; V.snap = {page: false, objects: false, grid: true, guides: false}; })")
         self.page.wait_for_function('!saveTimer && !saving')
         self.js("__db.remote('gfx/drawing', {w: 400, h: 300, items: [], rev: 9, by: 'claude'})")
-        self.assertEqual(self.js('V'), {'grid': True, 'grid_px': 20, 'snap': {'page': False, 'objects': False, 'grid': True}})
+        self.assertEqual(self.js('V'), {'grid': True, 'guides': False, 'grid_px': 20, 'snap': {'page': False, 'objects': False, 'grid': True, 'guides': False}})
 
 
 if __name__ == '__main__':

@@ -112,7 +112,22 @@
   .refpt button[aria-pressed="true"] { background: var(--ed-accent); border-color: var(--ed-accent); }
   .geo-head { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; }
   .tb-num { width: 64px; }
-  .ed-scroll { flex: 1; overflow: auto; background: var(--ed-canvas); position: relative; }
+  .canvas-wrap { flex: 1; position: relative; min-height: 0; }
+  .ed-scroll { position: absolute; inset: var(--ruler) 0 0 var(--ruler); overflow: auto; background: var(--ed-canvas); }
+  :root { --ruler: 18px; }
+  .ruler { position: absolute; display: block; background: var(--ed-panel); touch-action: none; }
+  #ruler-top { top: 0; left: var(--ruler); right: 0; height: var(--ruler); width: calc(100% - var(--ruler)); cursor: row-resize; border-bottom: 1px solid var(--ed-line); }
+  #ruler-left { left: 0; top: var(--ruler); bottom: 0; width: var(--ruler); height: calc(100% - var(--ruler)); cursor: col-resize; border-right: 1px solid var(--ed-line); }
+  .ruler-corner { position: absolute; left: 0; top: 0; width: var(--ruler); height: var(--ruler); background: var(--ed-sec); border: solid var(--ed-line); border-width: 0 1px 1px 0;
+    font-size: 9px; color: var(--ed-muted); display: grid; place-items: center; overflow: hidden; }
+  #art .gd { cursor: col-resize; } #art .gd.y { cursor: row-resize; }
+  :root { --guide-color-w: 96px; }   /* width of the color drop-down of a guide row */
+  .g-row { display: grid; grid-template-columns: minmax(0, 1fr) var(--guide-color-w) var(--ctl-sm-h); gap: 4px; align-items: center; margin-bottom: 4px; }
+  .g-row input, .g-row select { height: var(--ctl-h); border: 1px solid var(--ed-line); border-radius: 6px; padding: 0 6px; background: var(--ed-input); font-size: 13px; width: 100%; }
+  .g-row .sw-dot { border-left: 6px solid var(--gc); }
+  .g-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; margin: 6px 0 4px; }
+  .g-add input { height: var(--ctl-h); border: 1px solid var(--ed-line); border-radius: 6px; padding: 0 8px; background: var(--ed-input); font-size: 13px; }
+  .chk { display: flex; gap: 6px; align-items: center; font-size: 13px; margin: 2px 0 8px; }
   .ed-scroll.panning, .ed-scroll.panning * { cursor: grabbing !important; }
   #stage { display: inline-block; padding: 0; }
   #art { display: block; touch-action: none; user-select: none; }
@@ -170,12 +185,14 @@
     <div class="tabs" role="tablist" aria-orientation="vertical" aria-label="Panels">
       <button type="button" role="tab" data-tab="inspect" aria-selected="true" aria-label="Inspect" title="Inspect: the selection or the drawing"></button>
       <button type="button" role="tab" data-tab="layers" aria-selected="false" aria-label="Layers" title="Layers"></button>
+      <button type="button" role="tab" data-tab="guides" aria-selected="false" aria-label="Guides" title="Guides: guide lines of the drawing"></button>
       <button type="button" role="tab" data-tab="problems" aria-selected="false" aria-label="Problems" title="Problems in the data"><span id="pb-count" class="tab-badge"></span></button>
     </div>
     <div class="panel-body">
       <div class="panel-title" id="panel-title">Inspect</div>
       <div id="pane-inspect" class="pane" role="tabpanel"></div>
       <div id="pane-layers" class="pane" role="tabpanel" hidden></div>
+      <div id="pane-guides" class="pane" role="tabpanel" hidden></div>
       <div id="pane-problems" class="pane" role="tabpanel" hidden>
         <p class="hint">Data that the page cannot use. It is left out; ask Claude to fix it.</p>
         <div class="empty-state" id="problems-empty"><b>No problems.</b></div>
@@ -194,18 +211,25 @@
       </span>
       <button type="button" class="btn" id="grid-btn" aria-pressed="false" title="Show the grid (G)">Show grid</button>
       <input type="number" class="tb-num" id="grid-size" step="any" value="10" aria-label="Grid step in drawing units" title="Grid step in drawing units">
+      <button type="button" class="btn" id="guides-btn" aria-pressed="true" title="Show the guide lines">Show guides</button>
       <span class="meta">Snap</span>
       <span class="seg snap-seg" id="snap" role="group" aria-label="Snap to">
         <button type="button" data-snap="page" aria-pressed="false" title="Snap to the edges and the center of the drawing">Page</button>
         <button type="button" data-snap="objects" aria-pressed="false" title="Snap to the edges and centers of other items">Objects</button>
         <button type="button" data-snap="grid" aria-pressed="false" title="Snap to the grid">Grid</button>
+        <button type="button" data-snap="guides" aria-pressed="false" title="Snap to the guide lines">Guides</button>
         <button type="button" data-snap="none" aria-pressed="false" title="No snapping">None</button>
       </span>
       <span class="sep"></span>
       <button type="button" class="btn icon-btn" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled></button>
       <button type="button" class="btn icon-btn" id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled></button>
     </div>
-    <div class="ed-scroll" id="scroll"><div id="stage"></div></div>
+    <div class="canvas-wrap">
+      <canvas id="ruler-top" class="ruler" aria-hidden="true" title="Drag down: new horizontal guide"></canvas>
+      <canvas id="ruler-left" class="ruler" aria-hidden="true" title="Drag right: new vertical guide"></canvas>
+      <div class="ruler-corner" id="ruler-unit" aria-hidden="true">px</div>
+      <div class="ed-scroll" id="scroll"><div id="stage"></div></div>
+    </div>
   </section>
 
   <aside class="ed-right" aria-label="Draw and color">
@@ -287,6 +311,20 @@ const SNAP_COLOR = '#d6198a';             // snap lines: the guide color of Mini
 const DUP_OFFSET_PX = 10;                 // offset of a duplicate
 const NUDGE_PX = 1, NUDGE_BIG_PX = 10;    // arrow key steps
 const DEFAULT_GRID_PX = 10;               // grid step of a new drawing
+const GUIDES_MAX = 50;                    // guides on each axis (as in Mini UI Designer)
+// Guide colors (the palette of Mini UI Designer). New guides take the colors in turn.
+const GUIDE_COLORS = { cyan: '#0891b2', magenta: '#d6198a', green: '#16a34a', orange: '#ea580c', purple: '#7c3aed', red: '#dc2626' };
+const GUIDE_DEFAULT_COLOR = 'cyan';
+const RULER_LABEL_PX = 60;                // smallest screen distance between two ruler labels
+const RULER_TICK_PX = 6;                  // smallest screen distance between two ruler ticks
+const RULER_FONT = '9px system-ui, sans-serif';
+const RULER_TEXT_PX = 9;                  // base line of the ruler labels from the outer edge
+const RULER_TEXT_GAP_PX = 2;              // label distance from its tick
+const RULER_MINOR_FRACTION = 1 / 3;       // length of a small tick, as part of the ruler depth
+const LABEL_GROW = 2.5;                   // 1, 2, 5 steps: 2.5 times a step is always at least the next step
+const TICK_EPS = 1e-6;                    // float tolerance: a tick value is a multiple of the label step
+const GUIDE_HIT_PX = 6;                   // screen width of the invisible hit line of a guide
+const DASH_PX = 4;                        // dash length of a guide in progress
 const SNAP_DIST_PX = 8;                   // screen distance at which an edge or center snaps to a page or item line
 const GRID_SHOW_MIN_PX = 4;               // smallest screen step at which the grid shows
 const FIT_PAD_PX = 40;                    // screen space around the drawing after Fit
@@ -310,6 +348,7 @@ const ICONS = {
   inspect: 'M4 4l7 16 2-7 7-2z',
   layers: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',
   problems: 'M12 3l10 18H2zM12 10v5M12 18v.5',
+  guides: 'M3 8h18M8 3v18M3 16h4M16 3v4',
   select: 'M5 3l6 16 2.5-6.5L20 10z',
   rect: 'M4 6h16v12H4z',
   ellipse: 'M12 5c4.4 0 8 3.1 8 7s-3.6 7-8 7-8-3.1-8-7 3.6-7 8-7z',
@@ -384,7 +423,7 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = fal
 
 // ================================================================ data model and validation
 
-function emptyDrawing() { return { unit: 'px', ratio: 'free', w: DEFAULT_W_PX, h: DEFAULT_H_PX, bg: '#ffffff', items: [] }; }
+function emptyDrawing() { return { unit: 'px', ratio: 'free', w: DEFAULT_W_PX, h: DEFAULT_H_PX, bg: '#ffffff', guides: { x: [], y: [] }, items: [] }; }
 
 // Takes untrusted data. Returns a clean drawing and a list of problems. Unknown data is left out.
 function cleanDrawing(raw) {
@@ -401,13 +440,40 @@ function cleanDrawing(raw) {
   const rr = RATIOS[out.ratio];
   if (rr && Math.abs(Math.max(out.w, out.h) / Math.min(out.w, out.h) - rr) > RATIO_TOL * rr) problems.push('Drawing: the size does not match the ratio ' + out.ratio + '.');
   if (raw.bg === null || isColor(raw.bg)) out.bg = raw.bg; else if (raw.bg !== undefined) problems.push('Drawing: bg must be a hex color or null.');
-  for (const k of Object.keys(raw)) if (!['unit', 'ratio', 'w', 'h', 'bg', 'view', 'items', 'rev', 'by', 'at'].includes(k)) problems.push('Drawing: unknown field "' + k + '".');
+  for (const k of Object.keys(raw)) if (!['unit', 'ratio', 'w', 'h', 'bg', 'guides', 'view', 'items', 'rev', 'by', 'at'].includes(k)) problems.push('Drawing: unknown field "' + k + '".');
   const items = Array.isArray(raw.items) ? raw.items : [];
   if (raw.items !== undefined && !Array.isArray(raw.items)) problems.push('Drawing: items must be an array.');
   const seen = new Set();
+  out.guides = cleanGuides(raw.guides, out.unit, problems);
   items.slice(0, ITEMS_MAX).forEach((it, i) => { const c = cleanItem(it, i, seen, problems, out.unit); if (c) out.items.push(c); });
   if (items.length > ITEMS_MAX) problems.push('Drawing: more than ' + ITEMS_MAX + ' items. The rest is left out.');
   return { drawing: out, view, problems };
+}
+
+// Guides: { x: [{ pos, color }], y: [...] }. x: vertical lines at pos from the left; y: horizontal lines from the top.
+// pos is in the drawing unit. Bad entries and doubles are left out and make a problem. The order stays.
+function cleanGuides(raw, unit, problems) {
+  const out = { x: [], y: [] };
+  if (raw === undefined) return out;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { problems.push('Drawing: guides must be an object.'); return out; }
+  for (const k of Object.keys(raw)) if (k !== 'x' && k !== 'y') problems.push('Guides: unknown axis "' + k + '".');
+  for (const axis of ['x', 'y']) {
+    const list = raw[axis];
+    if (list === undefined) continue;
+    if (!Array.isArray(list)) { problems.push('Guides: ' + axis + ' must be an array.'); continue; }
+    if (list.length > GUIDES_MAX) problems.push('Guides: more than ' + GUIDES_MAX + ' on ' + axis + '. The rest is left out.');
+    for (const g of list.slice(0, GUIDES_MAX)) {
+      const ok = g && typeof g === 'object' && !Array.isArray(g) && typeof g.pos === 'number' && Number.isFinite(g.pos) &&
+        Math.abs(g.pos) <= lim(COORD_MAX_PX, unit) * (1 + LIMIT_TOL);
+      const color = g && g.color === undefined ? GUIDE_DEFAULT_COLOR : (g && typeof g.color === 'string' && Object.hasOwn(GUIDE_COLORS, g.color) ? g.color : null);
+      const extra = g && typeof g === 'object' ? Object.keys(g).filter(k => k !== 'pos' && k !== 'color') : [];
+      if (!ok || !color || extra.length) { problems.push('Guides: bad entry on ' + axis + ' (pos: a number in the limits, color: ' + Object.keys(GUIDE_COLORS).join(', ') + ').'); continue; }
+      const pos = rnd(g.pos);
+      if (out[axis].some(o => o.pos === pos)) { problems.push('Guides: two guides at ' + pos + ' on ' + axis + '.'); continue; }
+      out[axis].push({ pos, color });
+    }
+  }
+  return out;
 }
 
 // Returns null when the data has no view: then the page keeps its view (a writer such as Claude may leave it out).
@@ -415,7 +481,7 @@ function cleanView(raw, problems) {
   const v = defaultView();
   if (raw === undefined) return null;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { problems.push('Drawing: view must be an object.'); return v; }
-  if (typeof raw.grid === 'boolean') v.grid = raw.grid; else if (raw.grid !== undefined) problems.push('View: grid must be true or false.');
+  for (const k of ['grid', 'guides']) if (typeof raw[k] === 'boolean') v[k] = raw[k]; else if (raw[k] !== undefined) problems.push('View: ' + k + ' must be true or false.');
   if (inLim(raw.grid_px, GRID_MIN_PX, SIZE_MAX_PX, 'px')) v.grid_px = rnd(raw.grid_px); else if (raw.grid_px !== undefined) problems.push('View: bad grid_px.');
   if (raw.snap !== undefined) {
     if (raw.snap && typeof raw.snap === 'object' && !Array.isArray(raw.snap)) {
@@ -423,7 +489,7 @@ function cleanView(raw, problems) {
       for (const k of Object.keys(raw.snap)) if (!Object.hasOwn(v.snap, k)) problems.push('View: unknown snap "' + k + '".');
     } else problems.push('View: snap must be an object.');
   }
-  for (const k of Object.keys(raw)) if (!['grid', 'grid_px', 'snap'].includes(k)) problems.push('View: unknown field "' + k + '".');
+  for (const k of Object.keys(raw)) if (!['grid', 'guides', 'grid_px', 'snap'].includes(k)) problems.push('View: unknown field "' + k + '".');
   return v;
 }
 
@@ -609,7 +675,7 @@ let tool = 'select';
 let zoom = 1;
 // View settings of the drawing: saved with the drawing (field view), but not part of undo.
 // grid_px: the grid step in CSS px (real size), so that it stays right when the unit changes.
-const defaultView = () => ({ grid: false, grid_px: DEFAULT_GRID_PX, snap: { page: true, objects: true, grid: false } });
+const defaultView = () => ({ grid: false, guides: true, grid_px: DEFAULT_GRID_PX, snap: { page: true, objects: true, grid: false, guides: true } });
 let V = defaultView();
 const gridStep = () => rnd(V.grid_px / upx());   // grid step in drawing units
 let snapLines = { x: [], y: [] };   // page and item lines of the current snap, for the overlay
@@ -714,7 +780,7 @@ async function save() {
   saving = true;
   rev += 1;
   // Write the cleaned drawing: other clients and Claude then read the same data as this page.
-  const c = cleanDrawing({ unit: D.unit, ratio: D.ratio, w: D.w, h: D.h, bg: D.bg, items: D.items });
+  const c = cleanDrawing({ unit: D.unit, ratio: D.ratio, w: D.w, h: D.h, bg: D.bg, guides: D.guides, items: D.items });
   if (c.problems.length) { problems = c.problems; renderProblems(); }
   const doc = { ...c.drawing, view: V, rev, by: 'user', at: nowUtc() };
   const text = JSON.stringify(c.drawing);
@@ -759,7 +825,7 @@ function releaseHeld() { if (heldRemote) { const h0 = heldRemote; heldRemote = n
 
 const scroll = $('#scroll');
 const stage = $('#stage');
-let art, gGrid, gShapes, gOver, artBg, gridRect, gridPat, gridLine, shadowEl, checkerPat;
+let art, gGrid, gGuides, gGuideHits, gShapes, gOver, artBg, gridRect, gridPat, gridLine, shadowEl, checkerPat;
 
 function buildCanvas() {
   art = svgEl('svg', { id: 'art', role: 'application', 'aria-roledescription': 'drawing canvas', 'aria-label': 'Drawing canvas', tabindex: '0' });
@@ -782,13 +848,15 @@ function buildCanvas() {
   gGrid = svgEl('g', { 'pointer-events': 'none' });
   gridRect = svgEl('rect', { x: 0, y: 0, fill: 'url(#grid-pat)' });
   gGrid.appendChild(gridRect);
+  gGuides = svgEl('g', { 'pointer-events': 'none' });
+  gGuideHits = svgEl('g');   // below the items: a click on an item under a guide selects the item
   gOver = svgEl('g');
-  art.append(artBg, gShapes, gGrid, gOver);
+  art.append(artBg, gGuideHits, gShapes, gGrid, gGuides, gOver);
   stage.appendChild(art);
   art.addEventListener('pointerdown', onDown);
   art.addEventListener('pointermove', onMove);
   art.addEventListener('pointerup', onUp);
-  art.addEventListener('pointercancel', onUp);
+  art.addEventListener('pointercancel', ev => { if (drag && drag.kind === 'guide') cancelGuideDrag(); else onUp(ev); });
   art.addEventListener('dblclick', onDbl);
 }
 
@@ -809,7 +877,9 @@ function layoutCanvas() {
   gridLine.setAttribute('d', 'M' + gst + ' 0H0V' + gst);
   gGrid.style.display = V.grid && gst * spu() >= GRID_SHOW_MIN_PX ? '' : 'none';
   $('#grid-btn').setAttribute('aria-pressed', String(V.grid));
+  $('#guides-btn').setAttribute('aria-pressed', String(V.guides));
   const anySnap = Object.values(V.snap).some(Boolean);
+  $('#snap [data-snap=guides]').title = V.guides ? 'Snap to the guide lines' : 'Snap to the guide lines (off while the guides are hidden)';
   for (const b of document.querySelectorAll('#snap [data-snap]')) b.setAttribute('aria-pressed', String(b.dataset.snap === 'none' ? !anySnap : V.snap[b.dataset.snap]));
   $('#zoom-val').textContent = (zoom >= ZOOM_ROUND_MIN ? Math.round(zoom * 100) : +(zoom * 100).toPrecision(2)) + '%';
 }
@@ -854,6 +924,12 @@ function renderOverlay() {
       gOver.appendChild(svgEl('rect', { class: 'hnd', 'data-h': k, x: b.x + b.w * fx - s / 2, y: b.y + b.h * fy - s / 2, width: s, height: s, fill: '#ffffff', stroke: '#1660e8', 'stroke-width': px }));
     }
   }
+  // A new guide in progress, from a ruler.
+  if (drag && drag.kind === 'newguide' && drag.pos !== null) {
+    const mm = MARGIN_PX / spu();
+    const a = drag.axis === 'x' ? { x1: drag.pos, x2: drag.pos, y1: -mm, y2: D.h + mm } : { y1: drag.pos, y2: drag.pos, x1: -mm, x2: D.w + mm };
+    gOver.appendChild(svgEl('line', { ...a, stroke: GUIDE_COLORS[GUIDE_DEFAULT_COLOR], 'stroke-width': px, 'stroke-dasharray': DASH_PX * px, 'pointer-events': 'none' }));
+  }
   // The page and item lines of the current snap.
   const m = MARGIN_PX / spu();
   if (!drag && !draft) snapLines = { x: [], y: [] };   // lines show only during a drag or a path in progress
@@ -870,15 +946,74 @@ function renderOverlay() {
   }
 }
 
+function renderGuides() {
+  gGuides.replaceChildren(); gGuideHits.replaceChildren();
+  if (!V.guides) return;
+  const m = MARGIN_PX / spu(), px = 1 / spu();
+  const active = tool === 'select' && !readOnly;
+  for (const axis of ['x', 'y']) D.guides[axis].forEach((g, i) => {
+    const moving = drag && drag.kind === 'guide' && drag.axis === axis && drag.index === i;
+    const pos = moving ? drag.pos : g.pos;
+    const a = axis === 'x' ? { x1: pos, x2: pos, y1: -m, y2: D.h + m } : { y1: pos, y2: pos, x1: -m, x2: D.w + m };
+    gGuides.appendChild(svgEl('line', { ...a, stroke: GUIDE_COLORS[g.color], 'stroke-width': px }));
+    if (active) gGuideHits.appendChild(svgEl('line', { ...a, class: 'gd ' + axis, 'data-guide': axis + ':' + i, stroke: 'transparent', 'stroke-width': GUIDE_HIT_PX * px, 'pointer-events': 'stroke' }));
+  });
+}
+
+// Rulers: canvas drawings of the drawing units along the top and left edges of the view.
+function drawRulers() {
+  $('#ruler-unit').textContent = D.unit;
+  // A canvas cannot read light-dark() tokens: take the resolved colors from elements that use them.
+  const bg = getComputedStyle($('#ruler-top')).backgroundColor, ink = getComputedStyle($('#ruler-unit')).color;
+  const inv = art.getScreenCTM() ? art.getScreenCTM().inverse() : null;
+  if (!inv) return;
+  const k = spu();
+  let label = nice(RULER_LABEL_PX / k);
+  if (label * k < RULER_LABEL_PX) label = nice(label * LABEL_GROW);   // nice() can round down: make sure of the distance
+  const tick = [label / 10, label / 5, label / 2, label].find(t => t * k >= RULER_TICK_PX);
+  for (const [id, axis] of [['#ruler-top', 'x'], ['#ruler-left', 'y']]) {
+    const cv = $(id), r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+    const g = cv.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = bg; g.fillRect(0, 0, r.width, r.height);
+    const len = axis === 'x' ? r.width : r.height, depth = axis === 'x' ? r.height : r.width;
+    // Drawing value at the start of the ruler: from the screen position through the inverse canvas matrix.
+    const start = axis === 'x' ? inv.a * r.left + inv.e : inv.d * r.top + inv.f;
+    g.strokeStyle = ink; g.fillStyle = ink; g.font = RULER_FONT; g.lineWidth = 1;
+    g.beginPath();
+    // A 1 device px line is sharp only at the center of a device pixel: round in device px, then add half a pixel.
+    const crisp = x => (Math.round(x * dpr) + 0.5) / dpr;
+    for (let v = Math.floor(start / tick) * tick; (v - start) * k <= len; v += tick) {
+      const s = crisp((v - start) * k);
+      const major = Math.abs(v / label - Math.round(v / label)) < TICK_EPS;
+      const tl = major ? depth : depth * RULER_MINOR_FRACTION;
+      if (axis === 'x') { g.moveTo(s, depth); g.lineTo(s, depth - tl); } else { g.moveTo(depth, s); g.lineTo(depth - tl, s); }
+      if (major) {
+        const text = String(rnd(v));
+        if (axis === 'x') g.fillText(text, s + RULER_TEXT_GAP_PX, RULER_TEXT_PX);
+        else { g.save(); g.translate(RULER_TEXT_PX, s + RULER_TEXT_GAP_PX); g.rotate(-Math.PI / 2); g.textAlign = 'right'; g.fillText(text, 0, 0); g.restore(); }
+      }
+    }
+    g.lineWidth = 1 / dpr;
+    g.stroke();
+  }
+}
+
 function render() {
   layoutCanvas();
   renderShapes();
+  renderGuides();
   renderOverlay();
   art.classList.toggle('tool-draw', tool !== 'select');
   $('#undo').disabled = readOnly || !undoStack.length;
   $('#redo').disabled = readOnly || !redoStack.length;
+  // The panel is built again: keep the focus on the same control (by its label) for keyboard users.
+  const fa = document.activeElement, key = fa && fa.closest && fa.closest('.panel-body') ? fa.getAttribute('aria-label') : null;
   renderPanel();
+  if (key) { const el = [...document.querySelectorAll('.panel-body [aria-label]')].find(e => e.getAttribute('aria-label') === key && !e.closest('[hidden]')); if (el) el.focus(); }
   renderProblems();
+  drawRulers();
 }
 
 // ================================================================ pointer input
@@ -892,12 +1027,14 @@ function toDoc(ev) {
 }
 // Snapping. Page and item lines snap when they are nearer than SNAP_DIST_PX on the screen; the nearest wins.
 // Without such a line, grid snapping (when on) always rounds to the grid.
-function snapTargets(exclude) {
+// withGuides: false while a guide moves (a guide does not snap to guides).
+function snapTargets(exclude, withGuides = true) {
   // A drag computes the targets once: bboxOf of all items on each pointer move is slow for large drawings.
-  const key = [...exclude].sort().join(' ');
+  const key = [...exclude].sort().join(' ') + (withGuides ? '|g' : '');
   if (drag && drag.targets && drag.targetsKey === key) return drag.targets;
   const xs = [], ys = [];
   if (V.snap.page) { xs.push(0, D.w / 2, D.w); ys.push(0, D.h / 2, D.h); }
+  if (V.snap.guides && V.guides && withGuides) { for (const g of D.guides.x) xs.push(g.pos); for (const g of D.guides.y) ys.push(g.pos); }
   if (V.snap.objects) {
     for (const it of D.items) {
       if (it.hidden || exclude.has(it.id)) continue;
@@ -922,8 +1059,8 @@ function snapAxis(vals, targets) {
   return { d: 0, line: null };
 }
 // axes: which axes snap ('xy', 'x' or 'y'). A side handle uses one axis only.
-function snapPoint(p, exclude = new Set(), axes = 'xy') {
-  const t = snapTargets(exclude), none = { d: 0, line: null };
+function snapPoint(p, exclude = new Set(), axes = 'xy', withGuides = true) {
+  const t = snapTargets(exclude, withGuides), none = { d: 0, line: null };
   const sx = axes.includes('x') ? snapAxis([p.x], t.xs) : none, sy = axes.includes('y') ? snapAxis([p.y], t.ys) : none;
   snapLines = { x: sx.line === null ? [] : [sx.line], y: sy.line === null ? [] : [sy.line] };
   return { x: rnd(p.x + sx.d), y: rnd(p.y + sy.d) };
@@ -945,6 +1082,12 @@ function onDown(ev) {
   art.focus({ preventScroll: true });
   const p = toDoc(ev);
   if (readOnly && tool !== 'select') return;
+  if (tool === 'select' && ev.target.closest('[data-guide]') && !readOnly) {
+    const [axis, i] = ev.target.closest('[data-guide]').dataset.guide.split(':');
+    drag = { kind: 'guide', axis, index: +i, pos: D.guides[axis][+i].pos, before: JSON.stringify(D) };
+    art.setPointerCapture(ev.pointerId);
+    return;
+  }
   if (tool === 'select') {
     const hnd = ev.target.closest('.hnd');
     if (hnd && sel.length === 1 && !readOnly) {
@@ -992,6 +1135,7 @@ function onMove(ev) {
   const p = toDoc(ev);
   if (draft) { hover = snapPoint(p); renderOverlay(); }
   if (!drag) return;
+  if (drag.kind === 'guide' || drag.kind === 'newguide') { moveGuide(drag, p); return; }
   if (drag.kind === 'move') {
     let dx = p.x - drag.start.x, dy = p.y - drag.start.y;
     if (!drag.moved && Math.hypot(dx, dy) * spu() < CLICK_SIZE_PX) return;
@@ -1036,6 +1180,7 @@ function onUp(ev) {
   snapLines = { x: [], y: [] };
   try { art.releasePointerCapture(ev.pointerId); } catch (e) { /* no capture */ }
   if (d.kind === 'pan') { scroll.classList.remove('panning'); releaseHeld(); return; }
+  if (d.kind === 'guide' || d.kind === 'newguide') { endGuide(d, ev); releaseHeld(); return; }
   if (d.kind === 'move' || d.kind === 'resize') {
     if (JSON.stringify(D) !== d.before) { if (breaksLimits(d.before)) { D = JSON.parse(d.before); sel = sel.filter(byId); } else { pushUndo(d.before); scheduleSave(); } }
     render();
@@ -1060,6 +1205,58 @@ function onDbl(ev) {
   const it = g && byId(g.dataset.id);
   if (it && it.type === 'text' && !it.locked && !readOnly) editText(it.text, text => change(() => { byId(it.id).text = text; }));
 }
+
+// Guides: a drag from a ruler makes a guide; a guide dragged back onto its ruler goes away.
+// x guides (vertical lines) belong to the left ruler, y guides (horizontal lines) to the top ruler.
+function moveGuide(d, p) {
+  const q = snapPoint(p, new Set(), d.axis, false);
+  d.pos = d.axis === 'x' ? q.x : q.y;
+  renderGuides(); renderOverlay();
+}
+// True when the pointer is on the ruler of the guide's axis (left ruler for x, top ruler for y).
+function onRuler(d, ev) {
+  const r = $(d.axis === 'x' ? '#ruler-left' : '#ruler-top').getBoundingClientRect();
+  return d.axis === 'x' ? ev.clientX <= r.right && ev.clientY >= r.top : ev.clientY <= r.bottom && ev.clientX >= r.left;
+}
+// A guide position that can be added or moved: no other guide there, in the limits. Else a message, and false.
+function guideOk(axis, pos, skip) {
+  if (!Number.isFinite(pos) || Math.abs(pos) > lim(COORD_MAX_PX)) { toast('Not done: the position is outside the limits.'); return false; }
+  if (D.guides[axis].some((g, i) => i !== skip && g.pos === rnd(pos))) { toast('Not done: a guide is already at ' + rnd(pos) + '.'); return false; }
+  if (skip === undefined && D.guides[axis].length >= GUIDES_MAX) { toast('Not done: maximum ' + GUIDES_MAX + ' guides on ' + axis + '.'); return false; }
+  return true;
+}
+function addGuide(axis, pos) {
+  if (!guideOk(axis, pos)) return;
+  // New guides take the colors in turn, as in Mini UI Designer: guides near each other stay apart.
+  const n = D.guides.x.length + D.guides.y.length, names = Object.keys(GUIDE_COLORS);
+  change(() => { if (!V.guides) V.guides = true; D.guides[axis].push({ pos: rnd(pos), color: names[n % names.length] }); });
+}
+function endGuide(d, ev, cancel) {
+  const off = !cancel && onRuler(d, ev);
+  if (d.kind === 'newguide') {
+    if (!cancel && !off && d.pos !== null) addGuide(d.axis, d.pos); else render();
+    return;
+  }
+  D = JSON.parse(d.before);   // the guide drag changed nothing yet: apply it now as one undo step
+  if (cancel) { render(); return; }
+  if (off) { change(() => { D.guides[d.axis].splice(d.index, 1); }); toast('Guide deleted. Ctrl+Z restores it.'); return; }
+  if (guideOk(d.axis, d.pos, d.index)) change(() => { D.guides[d.axis][d.index].pos = d.pos; }); else render();
+}
+// Esc or a pointer cancel stops a guide drag with no change.
+function cancelGuideDrag() {
+  const d = drag; drag = null; snapLines = { x: [], y: [] };
+  endGuide(d, null, true);
+  releaseHeld();
+}
+function rulerDown(axis, ev) {
+  if (ev.button !== 0 || readOnly || drag) return;
+  ev.currentTarget.setPointerCapture(ev.pointerId);
+  drag = { kind: 'newguide', axis, pos: null };
+}
+function rulerMove(ev) {
+  if (drag && drag.kind === 'newguide') moveGuide(drag, toDoc(ev));
+}
+function rulerUp(ev) { if (drag && drag.kind === 'newguide') onUp(ev); }
 
 function startPan(ev) {
   ev.preventDefault();
@@ -1120,6 +1317,39 @@ function zoomFit() {
 function renderPanel() {
   if (tab === 'inspect') renderInspect();
   else if (tab === 'layers') renderLayers();
+  else if (tab === 'guides') renderGuidesPane();
+}
+
+function renderGuidesPane() {
+  const pane = $('#pane-guides'); pane.replaceChildren();
+  const show = h('input', { type: 'checkbox', checked: V.guides });
+  show.addEventListener('change', () => setView(() => { V.guides = show.checked; }));
+  pane.append(h('label', { class: 'chk' }, show, 'Show guides'),
+    h('p', { class: 'hint', text: 'Drag from a ruler: new guide. Drag a guide onto its ruler: delete it. Positions in ' + D.unit + '.' }));
+  const C = rnd(lim(COORD_MAX_PX));
+  for (const [axis, title, word] of [['x', 'Vertical guides (x)', 'vertical'], ['y', 'Horizontal guides (y)', 'horizontal']]) {
+    pane.append(h('div', { class: 'grp', text: title + ' · ' + D.guides[axis].length }));
+    D.guides[axis].forEach((g, i) => {
+      const pos = h('input', { type: 'number', step: 'any', value: String(g.pos), min: String(-C), max: String(C), 'aria-label': word + ' guide ' + (i + 1) + ' position', disabled: readOnly });
+      pos.addEventListener('change', () => {
+        const v = Number(pos.value);
+        if (pos.value !== '' && guideOk(axis, v, i)) change(() => { D.guides[axis][i].pos = rnd(v); }); else pos.value = String(g.pos);
+      });
+      const color = h('select', { class: 'sw-dot', 'aria-label': word + ' guide ' + (i + 1) + ' color', disabled: readOnly }, ...Object.keys(GUIDE_COLORS).map(c => h('option', { value: c, selected: c === g.color }, c)));
+      color.style.setProperty('--gc', GUIDE_COLORS[g.color]);
+      color.addEventListener('change', () => change(() => { D.guides[axis][i].color = color.value; }));
+      const del = h('button', { type: 'button', class: 'btn sm danger icon-btn', 'aria-label': 'Delete ' + word + ' guide ' + (i + 1), title: 'Delete', disabled: readOnly,
+        onclick: () => change(() => { D.guides[axis].splice(i, 1); }) }, '×');
+      pane.append(h('div', { class: 'g-row' }, pos, color, del));
+    });
+    const add = h('input', { type: 'number', step: 'any', placeholder: 'Position', 'aria-label': 'New ' + word + ' guide position', disabled: readOnly });
+    const doAdd = () => {
+      const v = Number(add.value);
+      if (add.value !== '') addGuide(axis, v);
+    };
+    add.addEventListener('keydown', ev => { if (ev.key === 'Enter') doAdd(); });
+    pane.append(h('div', { class: 'g-add' }, add, h('button', { type: 'button', class: 'btn sm', disabled: readOnly, onclick: doAdd }, 'Add')));
+  }
 }
 
 function numField(label, value, onSet, opts = {}) {
@@ -1159,6 +1389,7 @@ function setUnit(u) {
     for (const k of ['x', 'y', 'w', 'h', 'rx', 'x1', 'y1', 'x2', 'y2', 'size', 'sw']) if (typeof it[k] === 'number') it[k] = cv(it[k]);
     if (it.pts) it.pts = it.pts.map(([x, y]) => [cv(x), cv(y)]);
   }
+  for (const axis of ['x', 'y']) D.guides[axis] = D.guides[axis].map(g => ({ ...g, pos: cv(g.pos) }));
   V.grid_px = rnd(fromPx(DEFAULT_GRID_PX, u) * UNITS[u]);   // a unit change sets a round grid step in the new unit
   D.unit = u;
 }
@@ -1398,8 +1629,8 @@ function renderProblems() {
 function setTab(t) {
   tab = t;
   for (const b of document.querySelectorAll('.tabs [role=tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === t));
-  $('#panel-title').textContent = { inspect: 'Inspect', layers: 'Layers', problems: 'Problems' }[t];
-  $('#pane-inspect').hidden = t !== 'inspect'; $('#pane-layers').hidden = t !== 'layers'; $('#pane-problems').hidden = t !== 'problems';
+  $('#panel-title').textContent = { inspect: 'Inspect', layers: 'Layers', guides: 'Guides', problems: 'Problems' }[t];
+  for (const n of ['inspect', 'layers', 'guides', 'problems']) $('#pane-' + n).hidden = t !== n;
   renderPanel();
 }
 
@@ -1446,6 +1677,7 @@ function openKeys() {
 
 function onKey(ev) {
   if (!$('#dlg').hidden) { if (ev.key === 'Escape') closeDlg(); return; }
+  if (ev.key === 'Escape' && drag && (drag.kind === 'guide' || drag.kind === 'newguide')) { cancelGuideDrag(); return; }
   const t = ev.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
   const mod = ev.ctrlKey || ev.metaKey, k = ev.key;
@@ -1516,6 +1748,19 @@ function buildChrome() {
   $('#dlg-x').addEventListener('click', closeDlg);
   document.addEventListener('keydown', onKey);
   document.addEventListener('keyup', ev => { if (ev.key === ' ') spaceDown = false; });
+  $('#guides-btn').addEventListener('click', () => setView(() => { V.guides = !V.guides; }));
+  for (const [id, axis] of [['#ruler-top', 'y'], ['#ruler-left', 'x']]) {
+    const cv = $(id);
+    cv.addEventListener('pointerdown', ev => rulerDown(axis, ev));
+    cv.addEventListener('pointermove', rulerMove);
+    cv.addEventListener('pointerup', rulerUp);
+    cv.addEventListener('pointercancel', () => { if (drag && drag.kind === 'newguide') cancelGuideDrag(); });
+  }
+  scroll.addEventListener('scroll', drawRulers);
+  // The ruler colors come from the theme: draw again when the system scheme or the viewer's data-theme changes.
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawRulers);
+  new MutationObserver(drawRulers).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  new ResizeObserver(drawRulers).observe(scroll);
   scroll.addEventListener('wheel', ev => { if (ev.ctrlKey || ev.metaKey) { ev.preventDefault(); zoomStep(ev.deltaY < 0 ? 1 : -1); } }, { passive: false });
   window.addEventListener('beforeunload', () => { if (saveTimer) { clearTimeout(saveTimer); save(); } });
 }
