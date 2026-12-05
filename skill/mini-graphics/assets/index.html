@@ -58,7 +58,7 @@
   #ro-banner { padding: 0 var(--pad); min-height: 40px; display: flex; align-items: center; background: var(--ed-warn-bg); color: var(--ed-warn); border-bottom: 1px solid var(--ed-line); }
 
   /* Left: panel bar (vertical tabs and panels). Middle: toolbar and canvas. Right: draw tools and swatches. */
-  .ed-main { flex: 1; display: grid; min-height: 0; grid-template-columns: 320px minmax(0, 1fr) 220px; }
+  .ed-main { flex: 1; display: grid; min-height: 0; grid-template-columns: 320px minmax(0, 1fr) 240px; }
   .ed-left, .ed-right { background: var(--ed-panel); overflow: auto; }
   .ed-left { display: grid; grid-template-columns: 44px minmax(0, 1fr); overflow: hidden; border-right: 1px solid var(--ed-line); }
   .ed-right { border-left: 1px solid var(--ed-line); }
@@ -188,7 +188,7 @@
         <button type="button" data-z="fit" title="Fit the drawing">Fit</button>
       </span>
       <button type="button" class="btn" id="grid-btn" aria-pressed="false" title="Show the grid and snap to it (G)">Grid</button>
-      <input type="number" class="tb-num" id="grid-size" min="1" max="500" step="1" value="10" aria-label="Grid step in px" title="Grid step in px">
+      <input type="number" class="tb-num" id="grid-size" step="any" value="10" aria-label="Grid step in drawing units" title="Grid step in drawing units">
       <span class="sep"></span>
       <button type="button" class="btn icon-btn" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled></button>
       <button type="button" class="btn icon-btn" id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled></button>
@@ -227,16 +227,31 @@
 // ================================================================ constants
 
 const APP_VERSION = '0.1.0-dev';
-const SCHEMA_VERSION = 1;                 // data model version of meta/schema
+const SCHEMA_VERSION = 2;                 // data model version of meta/schema. The page also reads version 1 (all px).
 const DOC_PATH = 'gfx/drawing';
 const SCHEMA_PATH = 'meta/schema';
 const NS = 'http://www.w3.org/2000/svg';
 const ID_RE = /^[a-z0-9_-]{1,40}$/;
 const COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
-const COORD_MAX_PX = 100000;              // limit of all coordinates, |x| and |y|
-const SIZE_MIN_PX = 1, SIZE_MAX_PX = 20000; // drawing width and height
-const STROKE_MAX_PX = 500;
-const FONT_SIZE_MAX_PX = 1000;
+// Limits in CSS px, that is in real size: the same limits apply in all units (lim converts them).
+const COORD_MAX_PX = 4e6;                 // |x| and |y| of all points (about 1 km)
+const SIZE_MIN_PX = 0.1, SIZE_MAX_PX = 4e5; // drawing width and height (max. about 105 m)
+const STROKE_MAX_PX = 5000;
+const FONT_MIN_PX = 0.1, FONT_MAX_PX = 10000;
+const GRID_MIN_PX = 0.1;                  // smallest grid step
+const SIG_DIGITS = 14;                    // stored numbers keep 14 significant digits: unit changes lose no visible precision
+const LIMIT_TOL = 1e-9;                   // relative tolerance at a limit, for values converted from another unit
+// CSS px for one drawing unit. CSS defines 1 in = 96 px.
+const UNITS = { px: 1, mm: 96 / 25.4, cm: 96 / 2.54, m: 96 / 0.0254, in: 96, ft: 96 * 12 };
+// SVG has no m and ft: the export writes them as mm and in. [unit suffix of the export, factor]
+const EXPORT_UNIT = { px: ['', 1], mm: ['mm', 1], cm: ['cm', 1], m: ['mm', 1000], in: ['in', 1], ft: ['in', 12] };
+// Ratio of the long side to the short side. null: free.
+const RATIOS = { free: null, '1:1': 1, '4:3': 4 / 3, '3:2': 3 / 2, '16:9': 16 / 9, 'A': Math.SQRT2 };
+const RATIO_TOL = 1e-3;                   // relative tolerance: a size matches a ratio
+const PAPER_TOL_MM = 0.5;                 // tolerance: a size matches a paper size
+const RATIO_LABELS = { free: 'Free', '1:1': '1:1', '4:3': '4:3', '3:2': '3:2', '16:9': '16:9', 'A': '√2 (A series)' };
+// Paper sizes, portrait: [unit, width, height, ratio]. Sources: ISO 216 (A series), ANSI (Letter).
+const PAPERS = { A3: ['mm', 297, 420, 'A'], A4: ['mm', 210, 297, 'A'], A5: ['mm', 148, 210, 'A'], Letter: ['in', 8.5, 11, 'free'] };
 const ITEMS_MAX = 5000;
 const POINTS_MAX = 2000;
 const TEXT_MAX_CHARS = 2000;
@@ -244,7 +259,7 @@ const NAME_MAX_CHARS = 80;
 const UNDO_MAX = 100;
 const SAVE_DELAY_MS = 400;
 const LOAD_TIMEOUT_MS = 10000;            // runtime contract: claude.use resolves null after 10 s
-const MARGIN_PX = 400;                    // canvas area around the drawing, in drawing px
+const MARGIN_PX = 400;                    // canvas area around the drawing, in screen px (the same at all zooms)
 const HANDLE_PX = 8;                      // screen size of a resize handle
 const HIT_STROKE_PX = 12;                 // screen width of the invisible hit line of thin shapes
 const CLOSE_DIST_PX = 8;                  // screen distance to the first point that closes a path
@@ -253,21 +268,25 @@ const DEFAULT_BOX_PX = 100;               // size of a shape made with a click
 const DEFAULT_W_PX = 800, DEFAULT_H_PX = 600;  // size of a new drawing
 const DEFAULT_TEXT_PX = 24;               // font size of new text
 const DEFAULT_SW_PX = 2;                  // stroke width of new lines and paths, and of a stroke set on a 0 px stroke
+// The DEFAULT_*, DUP_*, NUDGE_* and GRID_* values in px are changed to a round value in the drawing unit (fromPx).
 const SHAPE_FILL = '#4f8cf7';             // fill of new closed shapes
 const INK = '#1f2328';                    // stroke and text color of new items
 const DUP_OFFSET_PX = 10;                 // offset of a duplicate
 const NUDGE_PX = 1, NUDGE_BIG_PX = 10;    // arrow key steps
-const GRID_MIN_PX = 1, GRID_MAX_PX = 500; // grid step limits
+const DEFAULT_GRID_PX = 10;               // grid step of a new drawing
 const GRID_SHOW_MIN_PX = 4;               // smallest screen step at which the grid shows
 const FIT_PAD_PX = 40;                    // screen space around the drawing after Fit
 const TOAST_MS = 2500;
 const URL_REVOKE_MS = 1000;               // time for the browser to start a download before the URL goes
 const LINE_HEIGHT = '1.2em';              // line distance of multi-line text
 const CHECKER_PX = 16;                    // tile of the transparent background
+const SHADOW_BLUR_PX = 3, SHADOW_DY_PX = 1; // drop shadow of the drawing on the canvas
 const PREVIEW_OPACITY = 0.7;              // opacity of the shape during a draw drag
 const POINT_R_PX = 3, FIRST_POINT_R_PX = 5; // screen radius of path points in progress
+const ZOOM_ROUND_MIN = 0.1;               // below 10 %, the zoom label shows 2 significant digits
 const ZOOM_EPS = 1e-9;                    // float tolerance when the zoom is compared with a step
-const ZOOMS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
+// Small zooms let a large drawing (up to SIZE_MAX_PX) fit on the screen.
+const ZOOMS = [0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
 const FONTS = { sans: 'system-ui, sans-serif', serif: 'Georgia, serif', mono: 'ui-monospace, monospace' };
 const TYPES = ['rect', 'ellipse', 'line', 'path', 'text'];
 const SWATCHES = ['none', '#000000', '#ffffff', '#1f2328', '#57606a', '#d8dde3',
@@ -300,10 +319,27 @@ const TOOLS = [
 // ================================================================ helpers
 
 const $ = s => document.querySelector(s);
-const round2 = v => Math.round(v * 100) / 100;
+const rnd = v => v === 0 ? 0 : +v.toPrecision(SIG_DIGITS);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const isNum = (v, a, b) => typeof v === 'number' && Number.isFinite(v) && v >= a && v <= b;
 const nowUtc = () => new Date().toISOString();
+// Unit helpers. upx: CSS px per drawing unit. spu: screen px per drawing unit.
+const upx = (u = D.unit) => UNITS[u];
+const spu = () => zoom * upx();
+// A round value near v: 1, 2 or 5 times a power of 10. For default sizes in any unit.
+// [upper end of the mantissa range, round mantissa]. The last step goes up to the next power of 10.
+const NICE_STEPS = [[1.5, 1], [3.5, 2], [7.5, 5], [Infinity, 10]];
+const DECIMAL = 10;                       // base of the round values and of the pointer rounding
+function nice(v) {
+  if (!(v > 0)) return 0;
+  const e = DECIMAL ** Math.floor(Math.log10(v)), m = v / e;
+  return rnd(NICE_STEPS.find(([top]) => m < top)[1] * e);
+}
+// Limit lim_px (CSS px) in unit u, and a range check with a small tolerance.
+const lim = (lim_px, u = D.unit) => lim_px / UNITS[u];
+const inLim = (v, min_px, max_px, u) => typeof v === 'number' && Number.isFinite(v) &&
+  v * UNITS[u] >= min_px * (1 - LIMIT_TOL) && v * UNITS[u] <= max_px * (1 + LIMIT_TOL);
+const fromPx = (v_px, u = D.unit) => u === 'px' ? v_px : nice(v_px / UNITS[u]);
 const isColor = v => typeof v === 'string' && COLOR_RE.test(v);
 const errText = e => (e && e.message) ? e.message : String(e);
 
@@ -334,21 +370,27 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = fal
 
 // ================================================================ data model and validation
 
-function emptyDrawing() { return { w: DEFAULT_W_PX, h: DEFAULT_H_PX, bg: '#ffffff', items: [] }; }
+function emptyDrawing() { return { unit: 'px', ratio: 'free', w: DEFAULT_W_PX, h: DEFAULT_H_PX, bg: '#ffffff', items: [] }; }
 
 // Takes untrusted data. Returns a clean drawing and a list of problems. Unknown data is left out.
 function cleanDrawing(raw) {
   const problems = [];
   const out = emptyDrawing();
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { problems.push('gfx/drawing is not an object.'); return { drawing: out, problems }; }
-  if (isNum(raw.w, SIZE_MIN_PX, SIZE_MAX_PX)) out.w = round2(raw.w); else if (raw.w !== undefined) problems.push('Drawing: w must be a number from 1 to 20000.');
-  if (isNum(raw.h, SIZE_MIN_PX, SIZE_MAX_PX)) out.h = round2(raw.h); else if (raw.h !== undefined) problems.push('Drawing: h must be a number from 1 to 20000.');
+  if (raw.unit === undefined || Object.hasOwn(UNITS, raw.unit)) out.unit = raw.unit || 'px'; else problems.push('Drawing: unknown unit, px used.');
+  if (raw.ratio === undefined || Object.hasOwn(RATIOS, raw.ratio)) out.ratio = raw.ratio || 'free'; else problems.push('Drawing: unknown ratio, free used.');
+  const u = out.unit, range = ' must be a number from ' + rnd(lim(SIZE_MIN_PX, u)) + ' to ' + rnd(lim(SIZE_MAX_PX, u)) + ' ' + u + '.';
+  if (inLim(raw.w, SIZE_MIN_PX, SIZE_MAX_PX, u)) out.w = rnd(raw.w); else if (raw.w !== undefined) problems.push('Drawing: w' + range);
+  if (inLim(raw.h, SIZE_MIN_PX, SIZE_MAX_PX, u)) out.h = rnd(raw.h); else if (raw.h !== undefined) problems.push('Drawing: h' + range);
+  // 14: a ratio that does not match the size is shown, and the data stays.
+  const rr = RATIOS[out.ratio];
+  if (rr && Math.abs(Math.max(out.w, out.h) / Math.min(out.w, out.h) - rr) > RATIO_TOL * rr) problems.push('Drawing: the size does not match the ratio ' + out.ratio + '.');
   if (raw.bg === null || isColor(raw.bg)) out.bg = raw.bg; else if (raw.bg !== undefined) problems.push('Drawing: bg must be a hex color or null.');
-  for (const k of Object.keys(raw)) if (!['w', 'h', 'bg', 'items', 'rev', 'by', 'at'].includes(k)) problems.push('Drawing: unknown field "' + k + '".');
+  for (const k of Object.keys(raw)) if (!['unit', 'ratio', 'w', 'h', 'bg', 'items', 'rev', 'by', 'at'].includes(k)) problems.push('Drawing: unknown field "' + k + '".');
   const items = Array.isArray(raw.items) ? raw.items : [];
   if (raw.items !== undefined && !Array.isArray(raw.items)) problems.push('Drawing: items must be an array.');
   const seen = new Set();
-  items.slice(0, ITEMS_MAX).forEach((it, i) => { const c = cleanItem(it, i, seen, problems); if (c) out.items.push(c); });
+  items.slice(0, ITEMS_MAX).forEach((it, i) => { const c = cleanItem(it, i, seen, problems, out.unit); if (c) out.items.push(c); });
   if (items.length > ITEMS_MAX) problems.push('Drawing: more than ' + ITEMS_MAX + ' items. The rest is left out.');
   return { drawing: out, problems };
 }
@@ -359,7 +401,7 @@ const ITEM_KEYS = {
   path: ['pts', 'closed'], text: ['x', 'y', 'text', 'size', 'font', 'weight', 'anchor'],
 };
 
-function cleanItem(it, i, seen, problems) {
+function cleanItem(it, i, seen, problems, unit) {
   const where = 'Item ' + (i + 1);
   if (!it || typeof it !== 'object' || Array.isArray(it)) { problems.push(where + ': not an object.'); return null; }
   if (typeof it.id !== 'string' || !ID_RE.test(it.id)) { problems.push(where + ': bad id.'); return null; }
@@ -368,12 +410,12 @@ function cleanItem(it, i, seen, problems) {
   if (!TYPES.includes(it.type)) { problems.push(where + ' (' + it.id + '): unknown type.'); return null; }
   const o = { id: it.id, type: it.type };
   const bad = msg => { problems.push(where + ' (' + it.id + '): ' + msg); return null; };
-  const C = COORD_MAX_PX;
-  const need = (keys, a, b) => { for (const k of keys) { if (!isNum(it[k], a, b)) return false; o[k] = round2(it[k]); } return true; };
+  const C = lim(COORD_MAX_PX, unit) * (1 + LIMIT_TOL);
+  const need = (keys, a, b) => { for (const k of keys) { if (!isNum(it[k], a, b)) return false; o[k] = rnd(it[k]); } return true; };
   switch (it.type) {
     case 'rect': case 'ellipse':
       if (!need(['x', 'y'], -C, C) || !need(['w', 'h'], 0, C)) return bad('x, y, w, h must be numbers (w, h 0 or more).');
-      if (it.type === 'rect' && it.rx !== undefined) { if (isNum(it.rx, 0, C)) o.rx = round2(it.rx); else problems.push(where + ': rx left out.'); }
+      if (it.type === 'rect' && it.rx !== undefined) { if (isNum(it.rx, 0, C)) o.rx = rnd(it.rx); else problems.push(where + ': rx left out.'); }
       break;
     case 'line':
       if (!need(['x1', 'y1', 'x2', 'y2'], -C, C)) return bad('x1, y1, x2, y2 must be numbers.');
@@ -381,7 +423,7 @@ function cleanItem(it, i, seen, problems) {
     case 'path':
       if (!Array.isArray(it.pts) || it.pts.length < 2 || it.pts.length > POINTS_MAX) return bad('pts must have 2 to ' + POINTS_MAX + ' points.');
       if (!it.pts.every(p => Array.isArray(p) && p.length === 2 && isNum(p[0], -C, C) && isNum(p[1], -C, C))) return bad('each point must be [x, y].');
-      o.pts = it.pts.map(p => [round2(p[0]), round2(p[1])]);
+      o.pts = it.pts.map(p => [rnd(p[0]), rnd(p[1])]);
       if (it.closed !== undefined && typeof it.closed !== 'boolean') problems.push(where + ': closed must be true or false.');
       o.closed = it.closed === true;
       break;
@@ -389,13 +431,13 @@ function cleanItem(it, i, seen, problems) {
       if (!need(['x', 'y'], -C, C)) return bad('x, y must be numbers.');
       if (typeof it.text !== 'string' || !it.text.length || it.text.length > TEXT_MAX_CHARS) return bad('text must have 1 to ' + TEXT_MAX_CHARS + ' characters.');
       o.text = it.text;
-      o.size = pickVal(it.size, isNum(it.size, 1, FONT_SIZE_MAX_PX), round2(+it.size), DEFAULT_TEXT_PX, 'size', where, problems);
+      o.size = pickVal(it.size, inLim(it.size, FONT_MIN_PX, FONT_MAX_PX, unit), rnd(+it.size), fromPx(DEFAULT_TEXT_PX, unit), 'size', where, problems);
       o.font = pickVal(it.font, Object.hasOwn(FONTS, it.font), it.font, 'sans', 'font', where, problems);
       o.weight = pickVal(it.weight, ['normal', 'bold'].includes(it.weight), it.weight, 'normal', 'weight', where, problems);
       o.anchor = pickVal(it.anchor, ['start', 'middle', 'end'].includes(it.anchor), it.anchor, 'start', 'anchor', where, problems);
       break;
   }
-  const def = defaultsFor(it.type);
+  const def = defaultsFor(it.type, unit);
   if (typeof it.name === 'string' && it.name.length <= NAME_MAX_CHARS) { if (it.name) o.name = it.name; } else if (it.name !== undefined) problems.push(where + ': name left out.');
   for (const k of ['hidden', 'locked']) {
     if (it[k] === true) o[k] = true;
@@ -406,8 +448,8 @@ function cleanItem(it, i, seen, problems) {
     else if (it[k] === 'none' || isColor(it[k])) o[k] = it[k];
     else { o[k] = def[k]; problems.push(where + ': ' + k + ' must be a hex color or "none".'); }
   }
-  o.sw = pickVal(it.sw, isNum(it.sw, 0, STROKE_MAX_PX), round2(+it.sw), def.sw, 'sw', where, problems);
-  o.opacity = pickVal(it.opacity, isNum(it.opacity, 0, 1), round2(+it.opacity), 1, 'opacity', where, problems);
+  o.sw = pickVal(it.sw, inLim(it.sw, 0, STROKE_MAX_PX, unit), rnd(+it.sw), def.sw, 'sw', where, problems);
+  o.opacity = pickVal(it.opacity, isNum(it.opacity, 0, 1), rnd(+it.opacity), 1, 'opacity', where, problems);
   const allowed = new Set([...ITEM_KEYS.common, ...ITEM_KEYS[it.type]]);
   for (const k of Object.keys(it)) if (!allowed.has(k)) problems.push(where + ' (' + it.id + '): unknown field "' + k + '".');
   return o;
@@ -421,14 +463,14 @@ function pickVal(v, ok, clean, def, key, where, problems) {
   return def;
 }
 
-function defaultsFor(type) {
-  if (type === 'line' || type === 'path') return { fill: 'none', stroke: INK, sw: DEFAULT_SW_PX };
+function defaultsFor(type, unit = D.unit) {
+  if (type === 'line' || type === 'path') return { fill: 'none', stroke: INK, sw: fromPx(DEFAULT_SW_PX, unit) };
   if (type === 'text') return { fill: INK, stroke: 'none', sw: 0 };
   return { fill: SHAPE_FILL, stroke: 'none', sw: 0 };
 }
 
 function sampleDrawing() {
-  return { w: 800, h: 600, bg: '#f7f3ea', items: [
+  return { unit: 'px', ratio: '4:3', w: 800, h: 600, bg: '#f7f3ea', items: [
     { id: 'sky', type: 'rect', name: 'Sky', x: 40, y: 40, w: 720, h: 360, rx: 24, fill: '#a7d3f2', stroke: 'none', sw: 0, opacity: 1 },
     { id: 'sun', type: 'ellipse', name: 'Sun', x: 560, y: 80, w: 120, h: 120, fill: '#f9a825', stroke: '#ef6c00', sw: 4, opacity: 1 },
     { id: 'hill', type: 'path', name: 'Hills', pts: [[40, 400], [40, 300], [220, 220], [400, 310], [560, 250], [760, 330], [760, 400]], closed: true, fill: '#2e7d32', stroke: 'none', sw: 0, opacity: 1 },
@@ -465,19 +507,19 @@ function unionBox(boxes) {
 }
 function moveItem(it, dx, dy) {
   switch (it.type) {
-    case 'rect': case 'ellipse': case 'text': it.x = round2(it.x + dx); it.y = round2(it.y + dy); break;
-    case 'line': it.x1 = round2(it.x1 + dx); it.y1 = round2(it.y1 + dy); it.x2 = round2(it.x2 + dx); it.y2 = round2(it.y2 + dy); break;
-    case 'path': it.pts = it.pts.map(([x, y]) => [round2(x + dx), round2(y + dy)]); break;
+    case 'rect': case 'ellipse': case 'text': it.x = rnd(it.x + dx); it.y = rnd(it.y + dy); break;
+    case 'line': it.x1 = rnd(it.x1 + dx); it.y1 = rnd(it.y1 + dy); it.x2 = rnd(it.x2 + dx); it.y2 = rnd(it.y2 + dy); break;
+    case 'path': it.pts = it.pts.map(([x, y]) => [rnd(x + dx), rnd(y + dy)]); break;
   }
 }
 // Maps the geometry of orig from box ob to box nb (nb can be flipped: w or h below 0).
 function scaleItem(it, orig, ob, nb) {
   const sx = ob.w ? nb.w / ob.w : 1, sy = ob.h ? nb.h / ob.h : 1;
-  const fx = x => round2(nb.x + (x - ob.x) * sx), fy = y => round2(nb.y + (y - ob.y) * sy);
+  const fx = x => rnd(nb.x + (x - ob.x) * sx), fy = y => rnd(nb.y + (y - ob.y) * sy);
   switch (it.type) {
     case 'rect': case 'ellipse': {
       const xa = fx(orig.x), xb = fx(orig.x + orig.w), ya = fy(orig.y), yb = fy(orig.y + orig.h);
-      it.x = Math.min(xa, xb); it.y = Math.min(ya, yb); it.w = round2(Math.abs(xb - xa)); it.h = round2(Math.abs(yb - ya));
+      it.x = Math.min(xa, xb); it.y = Math.min(ya, yb); it.w = rnd(Math.abs(xb - xa)); it.h = rnd(Math.abs(yb - ya));
       break;
     }
     case 'line': it.x1 = fx(orig.x1); it.y1 = fy(orig.y1); it.x2 = fx(orig.x2); it.y2 = fy(orig.y2); break;
@@ -492,7 +534,7 @@ function shapeEl(it) {
   let e;
   switch (it.type) {
     case 'rect': e = svgEl('rect', { x: it.x, y: it.y, width: it.w, height: it.h, rx: it.rx || null }); break;
-    case 'ellipse': e = svgEl('ellipse', { cx: round2(it.x + it.w / 2), cy: round2(it.y + it.h / 2), rx: round2(it.w / 2), ry: round2(it.h / 2) }); break;
+    case 'ellipse': e = svgEl('ellipse', { cx: rnd(it.x + it.w / 2), cy: rnd(it.y + it.h / 2), rx: rnd(it.w / 2), ry: rnd(it.h / 2) }); break;
     case 'line': e = svgEl('line', { x1: it.x1, y1: it.y1, x2: it.x2, y2: it.y2, 'stroke-linecap': 'round' }); break;
     case 'path': e = svgEl(it.closed ? 'polygon' : 'polyline', { points: it.pts.map(p => p.join(',')).join(' '), 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }); break;
     case 'text': {
@@ -513,7 +555,8 @@ function shapeEl(it) {
 // The export: a standalone SVG file of the drawing, without hidden items.
 function exportSvg(d) {
   const ser = new XMLSerializer();
-  const root = svgEl('svg', { xmlns: NS, width: d.w, height: d.h, viewBox: '0 0 ' + d.w + ' ' + d.h });
+  const [suf, f] = EXPORT_UNIT[d.unit];
+  const root = svgEl('svg', { xmlns: NS, width: rnd(d.w * f) + suf, height: rnd(d.h * f) + suf, viewBox: '0 0 ' + d.w + ' ' + d.h });
   const kids = [];
   if (d.bg) kids.push(svgEl('rect', { width: '100%', height: '100%', fill: d.bg }));
   for (const it of d.items) if (!it.hidden) { const e = shapeEl(it); e.setAttribute('id', it.id); kids.push(e); }
@@ -532,12 +575,12 @@ let readOnly = false;
 let sel = [];                    // ids of the selected items
 let tool = 'select';
 let zoom = 1;
-let gridOn = false, gridPx = 10;
+let gridOn = false, gridStep = DEFAULT_GRID_PX, gridUnit = 'px';   // grid step in drawing units, and its unit
 let undoStack = [], redoStack = [];
 let saveTimer = 0, lastWritten = null, schemaWritten = false;
 let drag = null;                 // the pointer action in progress
 let draft = null;                // the path in progress: { pts: [[x, y]...] }
-let hover = null;                // pointer position in drawing px, for the path preview
+let hover = null;                // pointer position in drawing units, for the path preview
 let tab = 'inspect';
 const shapeEls = new Map();      // id -> rendered SVG element
 
@@ -623,8 +666,11 @@ async function save() {
   if (saving) { saveAgain = true; return; }
   saving = true;
   rev += 1;
-  const doc = { w: D.w, h: D.h, bg: D.bg, items: D.items, rev, by: 'user', at: nowUtc() };
-  const text = JSON.stringify(cleanDrawing(doc).drawing);
+  // Write the cleaned drawing: other clients and Claude then read the same data as this page.
+  const c = cleanDrawing({ unit: D.unit, ratio: D.ratio, w: D.w, h: D.h, bg: D.bg, items: D.items });
+  if (c.problems.length) { problems = c.problems; renderProblems(); }
+  const doc = { ...c.drawing, rev, by: 'user', at: nowUtc() };
+  const text = JSON.stringify(c.drawing);
   ownTexts.add(text);
   try {
     if (!schemaWritten) { await store.set(SCHEMA_PATH, { version: SCHEMA_VERSION }); schemaWritten = true; }
@@ -662,7 +708,7 @@ function releaseHeld() { if (heldRemote) { const h0 = heldRemote; heldRemote = n
 
 const scroll = $('#scroll');
 const stage = $('#stage');
-let art, gGrid, gShapes, gOver, artBg, gridRect, gridPat, gridLine;
+let art, gGrid, gShapes, gOver, artBg, gridRect, gridPat, gridLine, shadowEl, checkerPat;
 
 function buildCanvas() {
   art = svgEl('svg', { id: 'art', role: 'application', 'aria-roledescription': 'drawing canvas', 'aria-label': 'Drawing canvas', tabindex: '0' });
@@ -671,13 +717,14 @@ function buildCanvas() {
   gridLine = svgEl('path', { fill: 'none', stroke: '#1660e8', 'stroke-opacity': '0.18', 'vector-effect': 'non-scaling-stroke' });
   gridPat.appendChild(gridLine); defs.appendChild(gridPat);
   const shadow = svgEl('filter', { id: 'shadow', x: '-5%', y: '-5%', width: '110%', height: '110%' });
-  shadow.appendChild(svgEl('feDropShadow', { dx: 0, dy: 1, stdDeviation: 3, 'flood-opacity': 0.25 }));
+  shadowEl = svgEl('feDropShadow', { dx: 0, 'flood-opacity': 0.25 });
+  shadow.appendChild(shadowEl);
   defs.appendChild(shadow);
-  const C2 = CHECKER_PX / 2;
-  const checker = svgEl('pattern', { id: 'checker', width: CHECKER_PX, height: CHECKER_PX, patternUnits: 'userSpaceOnUse' });
-  checker.appendChild(svgEl('rect', { width: CHECKER_PX, height: CHECKER_PX, fill: '#ffffff' }));
-  checker.appendChild(svgEl('path', { d: `M0 0h${C2}v${C2}H0zM${C2} ${C2}h${C2}v${C2}H${C2}z`, fill: '#e4e7ec' }));
-  defs.appendChild(checker);
+  // The checker tile is 1 x 1 in its own units; patternTransform gives it the size in drawing units.
+  checkerPat = svgEl('pattern', { id: 'checker', width: 1, height: 1, patternUnits: 'userSpaceOnUse' });
+  checkerPat.appendChild(svgEl('rect', { width: 1, height: 1, fill: '#ffffff' }));
+  checkerPat.appendChild(svgEl('path', { d: 'M0 0h.5v.5H0zM.5 .5h.5v.5H.5z', fill: '#e4e7ec' }));
+  defs.appendChild(checkerPat);
   art.appendChild(defs);
   artBg = svgEl('rect', { x: 0, y: 0, filter: 'url(#shadow)' });
   gShapes = svgEl('g');
@@ -695,17 +742,23 @@ function buildCanvas() {
 }
 
 function layoutCanvas() {
-  const vx = -MARGIN_PX, vy = -MARGIN_PX, vw = D.w + 2 * MARGIN_PX, vh = D.h + 2 * MARGIN_PX;
-  art.setAttribute('viewBox', vx + ' ' + vy + ' ' + vw + ' ' + vh);
-  art.setAttribute('width', String(Math.round(vw * zoom)));
-  art.setAttribute('height', String(Math.round(vh * zoom)));
+  const m = MARGIN_PX / spu(), vw = D.w + 2 * m, vh = D.h + 2 * m;
+  art.setAttribute('viewBox', -m + ' ' + -m + ' ' + vw + ' ' + vh);
+  art.setAttribute('width', String(Math.round(vw * spu())));
+  art.setAttribute('height', String(Math.round(vh * spu())));
+  shadowEl.setAttribute('dy', String(SHADOW_DY_PX / upx())); shadowEl.setAttribute('stdDeviation', String(SHADOW_BLUR_PX / upx()));
+  const ck = CHECKER_PX / upx();
+  checkerPat.setAttribute('patternTransform', 'scale(' + ck + ')');
   artBg.setAttribute('width', String(D.w)); artBg.setAttribute('height', String(D.h));
   artBg.setAttribute('fill', D.bg || 'url(#checker)');
   gridRect.setAttribute('width', String(D.w)); gridRect.setAttribute('height', String(D.h));
-  gridPat.setAttribute('width', String(gridPx)); gridPat.setAttribute('height', String(gridPx));
-  gridLine.setAttribute('d', 'M' + gridPx + ' 0H0V' + gridPx);
-  gGrid.style.display = gridOn && gridPx * zoom >= GRID_SHOW_MIN_PX ? '' : 'none';
-  $('#zoom-val').textContent = Math.round(zoom * 100) + '%';
+  // A new unit (also by undo or a remote change) gets a new default grid step.
+  if (gridUnit !== D.unit) { gridUnit = D.unit; gridStep = fromPx(DEFAULT_GRID_PX); }
+  const gs = $('#grid-size'); gs.min = String(rnd(lim(GRID_MIN_PX))); if (document.activeElement !== gs) gs.value = String(gridStep);
+  gridPat.setAttribute('width', String(gridStep)); gridPat.setAttribute('height', String(gridStep));
+  gridLine.setAttribute('d', 'M' + gridStep + ' 0H0V' + gridStep);
+  gGrid.style.display = gridOn && gridStep * spu() >= GRID_SHOW_MIN_PX ? '' : 'none';
+  $('#zoom-val').textContent = (zoom >= ZOOM_ROUND_MIN ? Math.round(zoom * 100) : +(zoom * 100).toPrecision(2)) + '%';
 }
 
 function renderShapes() {
@@ -717,11 +770,11 @@ function renderShapes() {
     const e = shapeEl(it);
     g.appendChild(e); shapeEls.set(it.id, e);
     // Thin or unfilled shapes get an invisible wide line, so that a click can hit them.
-    if (it.type === 'line' || it.fill === 'none' || it.sw * zoom < HIT_STROKE_PX) {
+    if (it.type === 'line' || it.fill === 'none' || it.sw * spu() < HIT_STROKE_PX) {
       if (it.type !== 'text') {
         const hit = shapeEl(it);
         hit.setAttribute('fill', 'none'); hit.setAttribute('stroke', 'transparent'); hit.removeAttribute('opacity');
-        hit.setAttribute('stroke-width', String(Math.max(it.sw, HIT_STROKE_PX / zoom)));
+        hit.setAttribute('stroke-width', String(Math.max(it.sw, HIT_STROKE_PX / spu())));
         hit.setAttribute('pointer-events', 'stroke');
         g.appendChild(hit);
       }
@@ -732,7 +785,7 @@ function renderShapes() {
 
 function renderOverlay() {
   gOver.replaceChildren();
-  const px = 1 / zoom;
+  const px = 1 / spu();   // one screen px in drawing units
   const items = selItems().filter(it => !it.hidden);
   for (const it of items) {
     const b = bboxOf(it);
@@ -775,9 +828,11 @@ function render() {
 function toDoc(ev) {
   const p = art.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY;
   const q = p.matrixTransform(art.getScreenCTM().inverse());
-  return { x: q.x, y: q.y };
+  // Round to a power of 10 below one screen px: clean numbers, no visible error.
+  const st = DECIMAL ** Math.floor(Math.log10(1 / spu()));
+  return { x: rnd(Math.round(q.x / st) * st), y: rnd(Math.round(q.y / st) * st) };
 }
-const snapV = v => gridOn ? Math.round(v / gridPx) * gridPx : round2(v);
+const snapV = v => gridOn ? rnd(Math.round(v / gridStep) * gridStep) : rnd(v);
 const snapP = p => ({ x: snapV(p.x), y: snapV(p.y) });
 
 let spaceDown = false;
@@ -808,9 +863,9 @@ function onDown(ev) {
     if (!draft) draft = { pts: [[q.x, q.y]] };
     else {
       const f = draft.pts[0];
-      if (draft.pts.length >= 3 && Math.hypot(f[0] - p.x, f[1] - p.y) * zoom <= CLOSE_DIST_PX) { finishPath(true); return; }
+      if (draft.pts.length >= 3 && Math.hypot(f[0] - p.x, f[1] - p.y) * spu() <= CLOSE_DIST_PX) { finishPath(true); return; }
       const l = draft.pts[draft.pts.length - 1];
-      const near = pt => Math.hypot(pt[0] - p.x, pt[1] - p.y) * zoom <= CLOSE_DIST_PX;
+      const near = pt => Math.hypot(pt[0] - p.x, pt[1] - p.y) * spu() <= CLOSE_DIST_PX;
       if (!near(l) && !near(f)) draft.pts.push([q.x, q.y]);   // a jitter of a double-click adds no point
     }
     renderOverlay();
@@ -818,7 +873,7 @@ function onDown(ev) {
   } else if (tool === 'text') {
     const q = snapP(p);
     editText('', text => {
-      const it = { id: newId('text'), type: 'text', x: q.x, y: q.y, text, size: DEFAULT_TEXT_PX, font: 'sans', weight: 'normal', anchor: 'start', ...defaultsFor('text'), opacity: 1 };
+      const it = { id: newId('text'), type: 'text', x: q.x, y: q.y, text, size: fromPx(DEFAULT_TEXT_PX), font: 'sans', weight: 'normal', anchor: 'start', ...defaultsFor('text'), opacity: 1 };
       change(() => { D.items.push(it); sel = [it.id]; });
       setTool('select');
     });
@@ -836,7 +891,7 @@ function onMove(ev) {
   if (!drag) return;
   if (drag.kind === 'move') {
     let dx = p.x - drag.start.x, dy = p.y - drag.start.y;
-    if (!drag.moved && Math.hypot(dx, dy) * zoom < CLICK_SIZE_PX) return;
+    if (!drag.moved && Math.hypot(dx, dy) * spu() < CLICK_SIZE_PX) return;
     drag.moved = true;
     if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }   // move on one axis
     if (gridOn) { dx = snapV(dx); dy = snapV(dy); }
@@ -861,7 +916,7 @@ function onMove(ev) {
     if (ev.shiftKey && tool !== 'line') { const m = Math.max(Math.abs(x1 - s.x), Math.abs(y1 - s.y)); x1 = s.x + m * Math.sign(x1 - s.x || 1); y1 = s.y + m * Math.sign(y1 - s.y || 1); }
     if (ev.shiftKey && tool === 'line') {   // 45° steps
       const a = Math.round(Math.atan2(y1 - s.y, x1 - s.x) / (Math.PI / 4)) * (Math.PI / 4), r = Math.hypot(x1 - s.x, y1 - s.y);
-      x1 = round2(s.x + r * Math.cos(a)); y1 = round2(s.y + r * Math.sin(a));
+      x1 = rnd(s.x + r * Math.cos(a)); y1 = rnd(s.y + r * Math.sin(a));
     }
     drag.temp = makeShape(tool, s.x, s.y, x1, y1);
     renderOverlay();
@@ -880,10 +935,10 @@ function onUp(ev) {
   } else if (d.kind === 'draw') {
     setTimeout(releaseHeld, 0);
     let it = d.temp;
-    const tiny = !it || Math.max(bboxOf(it).w, bboxOf(it).h) * zoom < CLICK_SIZE_PX;
+    const tiny = !it || Math.max(bboxOf(it).w, bboxOf(it).h) * spu() < CLICK_SIZE_PX;
     if (tiny) {
       if (tool === 'line') { render(); return; }
-      it = makeShape(tool, d.start.x, d.start.y, d.start.x + DEFAULT_BOX_PX, d.start.y + DEFAULT_BOX_PX);
+      it = makeShape(tool, d.start.x, d.start.y, d.start.x + fromPx(DEFAULT_BOX_PX), d.start.y + fromPx(DEFAULT_BOX_PX));
     }
     change(() => { D.items.push(it); sel = [it.id]; });
     setTool('select');
@@ -908,7 +963,7 @@ function startPan(ev) {
 function makeShape(type, x0, y0, x1, y1) {
   const base = { id: newId(type), type, ...defaultsFor(type), opacity: 1 };
   if (type === 'line') return { ...base, x1: x0, y1: y0, x2: x1, y2: y1 };
-  return { ...base, x: Math.min(x0, x1), y: Math.min(y0, y1), w: round2(Math.abs(x1 - x0)), h: round2(Math.abs(y1 - y0)) };
+  return { ...base, x: Math.min(x0, x1), y: Math.min(y0, y1), w: rnd(Math.abs(x1 - x0)), h: rnd(Math.abs(y1 - y0)) };
 }
 
 function finishPath(closed) {
@@ -932,11 +987,12 @@ function setTool(t) {
 // ================================================================ zoom
 
 function setZoom(z, keepCenter) {
-  const old = zoom;
+  // The drawing point at the center of the view stays there. The margin is in screen px, so compute in drawing units.
+  const m0 = MARGIN_PX / spu();
+  const cx = (scroll.scrollLeft + scroll.clientWidth / 2) / spu() - m0, cy = (scroll.scrollTop + scroll.clientHeight / 2) / spu() - m0;
   zoom = clamp(z, ZOOMS[0], ZOOMS[ZOOMS.length - 1]);
-  const cx = (scroll.scrollLeft + scroll.clientWidth / 2) / old, cy = (scroll.scrollTop + scroll.clientHeight / 2) / old;
   render();
-  if (keepCenter !== false) { scroll.scrollLeft = cx * zoom - scroll.clientWidth / 2; scroll.scrollTop = cy * zoom - scroll.clientHeight / 2; }
+  if (keepCenter !== false) { scroll.scrollLeft = MARGIN_PX + cx * spu() - scroll.clientWidth / 2; scroll.scrollTop = MARGIN_PX + cy * spu() - scroll.clientHeight / 2; }
 }
 function zoomStep(dir) {
   const i = ZOOMS.findIndex(z => z >= zoom - ZOOM_EPS);
@@ -944,11 +1000,11 @@ function zoomStep(dir) {
   setZoom(next !== undefined ? next : ZOOMS[i]);
 }
 function zoomFit() {
-  const z = Math.min((scroll.clientWidth - 2 * FIT_PAD_PX) / D.w, (scroll.clientHeight - 2 * FIT_PAD_PX) / D.h);
+  const z = Math.min((scroll.clientWidth - 2 * FIT_PAD_PX) / (D.w * upx()), (scroll.clientHeight - 2 * FIT_PAD_PX) / (D.h * upx()));
   zoom = clamp(z, ZOOMS[0], ZOOMS[ZOOMS.length - 1]);
   render();
-  scroll.scrollLeft = (MARGIN_PX + D.w / 2) * zoom - scroll.clientWidth / 2;
-  scroll.scrollTop = (MARGIN_PX + D.h / 2) * zoom - scroll.clientHeight / 2;
+  scroll.scrollLeft = MARGIN_PX + D.w * spu() / 2 - scroll.clientWidth / 2;
+  scroll.scrollTop = MARGIN_PX + D.h * spu() / 2 - scroll.clientHeight / 2;
 }
 
 // ================================================================ panels
@@ -964,7 +1020,7 @@ function numField(label, value, onSet, opts = {}) {
     const v = Number(inp.value);
     const ok = inp.value !== '' && Number.isFinite(v) && (opts.min === undefined || v >= opts.min) && (opts.max === undefined || v <= opts.max);
     inp.setAttribute('aria-invalid', String(!ok));
-    if (ok) onSet(round2(v));
+    if (ok) onSet(rnd(v));
   });
   return h('label', { class: 'fld' }, label, inp);
 }
@@ -980,8 +1036,54 @@ function colorField(label, value, onSet, allowNone) {
   none.addEventListener('change', () => onSet(none.checked ? (allowNone === 'null' ? null : 'none') : (allowNone === 'null' ? '#ffffff' : INK)));
   return h('div', { class: 'fld' }, label, h('div', { class: 'clr' }, pick, txt, h('label', {}, none, 'none')));
 }
+function selField(label, value, keys, onSet, labels) {
+  const s = h('select', { 'aria-label': label, disabled: readOnly }, ...keys.map(k => h('option', { value: k, selected: k === value }, labels ? labels[k] : k)));
+  s.addEventListener('change', () => onSet(s.value));
+  return h('label', { class: 'fld' }, label, s);
+}
+
+// Converts all lengths of the drawing to unit u. The real size stays.
+function setUnit(u) {
+  if (u === D.unit) return;
+  const f = UNITS[D.unit] / UNITS[u], cv = v => rnd(v * f);
+  D.w = clamp(cv(D.w), lim(SIZE_MIN_PX, u), lim(SIZE_MAX_PX, u)); D.h = clamp(cv(D.h), lim(SIZE_MIN_PX, u), lim(SIZE_MAX_PX, u));
+  for (const it of D.items) {
+    for (const k of ['x', 'y', 'w', 'h', 'rx', 'x1', 'y1', 'x2', 'y2', 'size', 'sw']) if (typeof it[k] === 'number') it[k] = cv(it[k]);
+    if (it.pts) it.pts = it.pts.map(([x, y]) => [cv(x), cv(y)]);
+  }
+  D.unit = u;
+}
+// The drawing keeps its unit; a px drawing takes the unit of the paper. The orientation stays.
+function setPaper(k) {
+  const [u, w, hh, ratio] = PAPERS[k];
+  if (D.unit === 'px') setUnit(u);
+  const f = UNITS[u] / UNITS[D.unit], land = isLand();
+  D.w = rnd((land ? hh : w) * f); D.h = rnd((land ? w : hh) * f); D.ratio = ratio;
+}
+// Compares in real size (mm), in both orientations.
+function paperOf() {
+  const mm = v => v * UNITS[D.unit] / UNITS.mm;
+  const near = (a, b) => Math.abs(a - b) <= PAPER_TOL_MM;
+  for (const [k, [u, w, hh]] of Object.entries(PAPERS)) {
+    const pw = w * UNITS[u] / UNITS.mm, ph = hh * UNITS[u] / UNITS.mm;
+    if ((near(mm(D.w), pw) && near(mm(D.h), ph)) || (near(mm(D.w), ph) && near(mm(D.h), pw))) return k;
+  }
+  return 'custom';
+}
+// Keeps the ratio lock: the side that was not edited follows. land: the orientation before the edit
+// (a square counts as portrait). A size that already matches the ratio stays as it is.
+const isLand = () => D.w > D.h;
+function fitRatio(edited, land) {
+  const r = RATIOS[D.ratio];
+  if (!r) return;
+  if (Math.abs(Math.max(D.w, D.h) / Math.min(D.w, D.h) - r) <= RATIO_TOL * r && isLand() === land) return;
+  const mn = lim(SIZE_MIN_PX), mx = lim(SIZE_MAX_PX);
+  if (edited === 'w') D.h = rnd(clamp(land ? D.w / r : D.w * r, mn, mx));
+  else D.w = rnd(clamp(land ? D.h * r : D.h / r, mn, mx));
+}
+
 function setProp(id, k, v) {
-  change(() => { const it = byId(id); if (!it) return; it[k] = v; if (k === 'stroke' && v !== 'none' && !it.sw) it.sw = DEFAULT_SW_PX; });
+  change(() => { const it = byId(id); if (!it) return; it[k] = v; if (k === 'stroke' && v !== 'none' && !it.sw) it.sw = fromPx(DEFAULT_SW_PX); });
 }
 
 function renderInspect() {
@@ -991,10 +1093,16 @@ function renderInspect() {
     pane.append(
       h('div', { class: 'insp-name', text: 'Drawing' }),
       h('p', { class: 'hint', text: D.items.length + ' items. Select an item on the canvas or in Layers.' }),
-      h('div', { class: 'grp', text: 'Size (px)' }),
+      h('div', { class: 'grp', text: 'Size' }),
       h('div', { class: 'fgrid' },
-        numField('Width', D.w, v => change(() => { D.w = v; }), { min: SIZE_MIN_PX, max: SIZE_MAX_PX }),
-        numField('Height', D.h, v => change(() => { D.h = v; }), { min: SIZE_MIN_PX, max: SIZE_MAX_PX })),
+        selField('Unit', D.unit, Object.keys(UNITS), u => change(() => setUnit(u))),
+        selField('Paper', paperOf(), ['custom', ...Object.keys(PAPERS)], k => { if (k !== 'custom') change(() => setPaper(k)); }),
+        selField('Ratio (long:short)', D.ratio, Object.keys(RATIOS), k => change(() => { const l = isLand(); D.ratio = k; fitRatio('w', l); }), RATIO_LABELS),
+        h('div', { class: 'fld' }, 'Orientation', h('button', { type: 'button', class: 'btn sm', disabled: readOnly, title: 'Swap width and height',
+          onclick: () => change(() => { [D.w, D.h] = [D.h, D.w]; }) }, isLand() ? 'Landscape ⇄' : 'Portrait ⇄')),
+        numField('Width (' + D.unit + ')', D.w, v => change(() => { const l = isLand(); D.w = v; fitRatio('w', l); }), { min: rnd(lim(SIZE_MIN_PX)), max: rnd(lim(SIZE_MAX_PX)) }),
+        numField('Height (' + D.unit + ')', D.h, v => change(() => { const l = isLand(); D.h = v; fitRatio('h', l); }), { min: rnd(lim(SIZE_MIN_PX)), max: rnd(lim(SIZE_MAX_PX)) })),
+      h('p', { class: 'hint', text: 'A new unit converts all sizes: the drawing keeps its real size. The SVG export writes m as mm and ft as in.' }),
       h('div', { class: 'grp', text: 'Background' }),
       colorField('Color', D.bg, v => change(() => { D.bg = v; }), 'null'));
     if (!D.items.length && !readOnly) {
@@ -1016,17 +1124,17 @@ function renderInspect() {
   nameIn.addEventListener('change', () => change(() => { const x = byId(id); if (nameIn.value) x.name = nameIn.value; else delete x.name; }));
   pane.append(h('div', { class: 'fgrid one' }, h('label', { class: 'fld' }, 'Name', nameIn)));
 
-  pane.append(h('div', { class: 'grp', text: 'Geometry (px)' }));
+  pane.append(h('div', { class: 'grp', text: 'Geometry (' + D.unit + ')' }));
   const g = h('div', { class: 'fgrid' });
-  const C = COORD_MAX_PX;
+  const C = rnd(lim(COORD_MAX_PX));
   const nf = (k, label, min = -C) => g.append(numField(label, it[k], v => setProp(id, k, v), { min, max: C }));
   if (it.type === 'rect' || it.type === 'ellipse') { nf('x', 'X'); nf('y', 'Y'); nf('w', 'Width', 0); nf('h', 'Height', 0); if (it.type === 'rect') nf('rx', 'Corner radius', 0); }
   if (it.type === 'line') { nf('x1', 'X1'); nf('y1', 'Y1'); nf('x2', 'X2'); nf('y2', 'Y2'); }
   if (it.type === 'text') { nf('x', 'X (anchor)'); nf('y', 'Y (base line)'); }
   if (it.type === 'path') {
     const b = bboxOf(it);
-    g.append(numField('X', round2(b.x), v => change(() => moveItem(byId(id), v - b.x, 0)), { min: -C, max: C }),
-      numField('Y', round2(b.y), v => change(() => moveItem(byId(id), 0, v - b.y)), { min: -C, max: C }));
+    g.append(numField('X', rnd(b.x), v => change(() => moveItem(byId(id), v - b.x, 0)), { min: -C, max: C }),
+      numField('Y', rnd(b.y), v => change(() => moveItem(byId(id), 0, v - b.y)), { min: -C, max: C }));
     const cl = h('input', { type: 'checkbox', checked: it.closed, disabled: readOnly });
     cl.addEventListener('change', () => setProp(id, 'closed', cl.checked));
     g.append(h('div', { class: 'fld' }, it.pts.length + ' points', h('span', { class: 'clr' }, h('label', {}, cl, 'closed'))));
@@ -1045,7 +1153,7 @@ function renderInspect() {
     };
     pane.append(h('div', { class: 'fgrid one' }, h('label', { class: 'fld' }, 'Content', ta)),
       h('div', { class: 'fgrid' },
-        numField('Size (px)', it.size, v => setProp(id, 'size', v), { min: 1, max: FONT_SIZE_MAX_PX }),
+        numField('Size (' + D.unit + ')', it.size, v => setProp(id, 'size', v), { min: rnd(lim(FONT_MIN_PX)), max: rnd(lim(FONT_MAX_PX)) }),
         sel3('font', 'Font', Object.keys(FONTS)), sel3('weight', 'Weight', ['normal', 'bold']), sel3('anchor', 'Anchor', ['start', 'middle', 'end'])));
   }
 
@@ -1054,7 +1162,7 @@ function renderInspect() {
       colorField('Fill', it.fill, v => setProp(id, 'fill', v)),
       colorField('Stroke', it.stroke, v => setProp(id, 'stroke', v))),
     h('div', { class: 'fgrid' },
-      numField('Stroke width (px)', it.sw, v => setProp(id, 'sw', v), { min: 0, max: STROKE_MAX_PX }),
+      numField('Stroke width (' + D.unit + ')', it.sw, v => setProp(id, 'sw', v), { min: 0, max: rnd(lim(STROKE_MAX_PX)) }),
       numField('Opacity (0–1)', it.opacity, v => setProp(id, 'opacity', v), { min: 0, max: 1, step: '0.05' })));
   pane.append(h('div', { class: 'grp', text: 'Arrange' }), arrangeActs());
 }
@@ -1093,7 +1201,7 @@ function restack(mode) {
 function duplicate() {
   if (!sel.length) return;
   change(() => {
-    const copies = selItems().map(it => { const c = JSON.parse(JSON.stringify(it)); c.id = newId(it.type); D.items.push(c); moveItem(c, DUP_OFFSET_PX, DUP_OFFSET_PX); return c.id; });
+    const copies = selItems().map(it => { const c = JSON.parse(JSON.stringify(it)); c.id = newId(it.type); D.items.push(c); moveItem(c, fromPx(DUP_OFFSET_PX), fromPx(DUP_OFFSET_PX)); return c.id; });
     sel = copies;
   });
 }
@@ -1174,13 +1282,13 @@ function openExport() {
     const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' })), download: 'drawing.svg' });
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), URL_REVOKE_MS);
   };
-  openDlg('Export SVG', h('div', {}, h('p', { class: 'meta', text: D.w + ' × ' + D.h + ' px, ' + D.items.filter(i => !i.hidden).length + ' visible items. Hidden items are left out.' }), ta,
+  openDlg('Export SVG', h('div', {}, h('p', { class: 'meta', text: D.w + ' × ' + D.h + ' ' + D.unit + ' (SVG: ' + rnd(D.w * EXPORT_UNIT[D.unit][1]) + ' × ' + rnd(D.h * EXPORT_UNIT[D.unit][1]) + ' ' + (EXPORT_UNIT[D.unit][0] || 'px') + '), ' + D.items.filter(i => !i.hidden).length + ' visible items. Hidden items are left out.' }), ta,
     h('p', { class: 'hint', text: 'In claude.ai, Download can be blocked: then use Copy.' })),
   [h('button', { type: 'button', class: 'btn', onclick: download }, 'Download'), h('button', { type: 'button', class: 'btn primary', onclick: copy }, 'Copy')]);
 }
 function openKeys() {
   const rows = [['V R E L P T', 'Tools: select, rectangle, ellipse, line, path, text'], ['Shift+drag', 'Square, circle, 45° line, move on one axis, keep ratio'],
-    ['Space+drag, middle drag', 'Pan'], ['Ctrl+wheel, Ctrl + / −, Ctrl+0', 'Zoom, fit'], ['Arrows, Shift+arrows', 'Move 1 px, 10 px'],
+    ['Space+drag, middle drag', 'Pan'], ['Ctrl+wheel, Ctrl + / −, Ctrl+0', 'Zoom, fit'], ['Arrows, Shift+arrows', 'Move a small step, a large step (1 px, 10 px as a round value in the drawing unit)'],
     ['Del, Backspace', 'Delete the selection'], ['Ctrl+D', 'Duplicate'], ['Ctrl+A', 'Select all'], ['Ctrl+] [ (+Shift)', 'Forward, backward (front, back)'],
     ['Ctrl+Z, Ctrl+Shift+Z', 'Undo, redo'], ['G', 'Grid and snap'], ['Enter, double-click', 'Finish a path; edit a text'], ['Esc', 'Cancel, clear the selection']];
   openDlg('Keyboard shortcuts', h('div', { class: 'keys-grid' }, ...rows.flatMap(([k, t]) => [h('kbd', { text: k }), h('span', { text: t })])),
@@ -1215,7 +1323,7 @@ function onKey(ev) {
   if (k === 'Enter' && sel.length === 1 && !readOnly) { const it = byId(sel[0]); if (it.type === 'text' && !it.locked) editText(it.text, v => change(() => { byId(it.id).text = v; })); return; }
   if (k.startsWith('Arrow') && sel.length) {
     ev.preventDefault();
-    const s = ev.shiftKey ? NUDGE_BIG_PX : NUDGE_PX;
+    const s = fromPx(ev.shiftKey ? NUDGE_BIG_PX : NUDGE_PX);
     const dx = k === 'ArrowLeft' ? -s : k === 'ArrowRight' ? s : 0, dy = k === 'ArrowUp' ? -s : k === 'ArrowDown' ? s : 0;
     change(() => { for (const it of selItems()) if (!it.locked) moveItem(it, dx, dy); });
     return;
@@ -1244,14 +1352,13 @@ function buildChrome() {
     b.addEventListener('click', ev => {
       if (!sel.length) { toast('Select an item first.'); return; }
       const k = ev.shiftKey ? 'stroke' : 'fill';
-      change(() => { for (const it of selItems()) { it[k] = c; if (k === 'stroke' && c !== 'none' && !it.sw) it.sw = DEFAULT_SW_PX; } });
+      change(() => { for (const it of selItems()) { it[k] = c; if (k === 'stroke' && c !== 'none' && !it.sw) it.sw = fromPx(DEFAULT_SW_PX); } });
     });
     $('#swatches').append(b);
   }
   for (const b of document.querySelectorAll('[data-z]')) b.addEventListener('click', () => { const z = b.dataset.z; if (z === '+') zoomStep(1); else if (z === '-') zoomStep(-1); else if (z === 'fit') zoomFit(); else setZoom(1); });
-  $('#grid-size').min = String(GRID_MIN_PX); $('#grid-size').max = String(GRID_MAX_PX);
   $('#grid-btn').addEventListener('click', toggleGrid);
-  $('#grid-size').addEventListener('change', ev => { const v = Number(ev.target.value); if (Number.isInteger(v) && v >= GRID_MIN_PX && v <= GRID_MAX_PX) { gridPx = v; render(); } else ev.target.value = String(gridPx); });
+  $('#grid-size').addEventListener('change', ev => { const v = Number(ev.target.value); if (inLim(v, GRID_MIN_PX, SIZE_MAX_PX, D.unit)) { gridStep = rnd(v); render(); } else ev.target.value = String(gridStep); });
   $('#export-open').addEventListener('click', openExport);
   $('#keys-open').addEventListener('click', openKeys);
   $('#dlg-x').addEventListener('click', closeDlg);
@@ -1270,7 +1377,7 @@ async function start() {
   try {
     const schema = await store.get(SCHEMA_PATH);
     if (schema !== null) {
-      schemaWritten = true;
+      schemaWritten = schema && schema.version === SCHEMA_VERSION;   // a version 1 project gets version 2 at the first save
       const v = schema && schema.version;
       if (!Number.isInteger(v) || v < 1 || v > SCHEMA_VERSION) {
         readOnly = true;
@@ -1290,6 +1397,7 @@ async function start() {
   render();
   zoomFit();
   if (store.mode === 'artifact') store.watch(DOC_PATH, onRemote);
+  document.body.dataset.ready = '1';   // for tests: the start is complete
 }
 start();
 </script>

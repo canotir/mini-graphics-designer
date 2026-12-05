@@ -25,14 +25,19 @@ Approved by the owner on 2026-12-05.
 - Open `skill/mini-graphics/assets/index.html` in a browser. Without the artifact database, the page keeps the drawing in `localStorage`.
 - Press `?` on the page for the keyboard shortcuts.
 
-## Data model (version 1, draft)
+## Data model (version 2, draft)
 
 | Path | Content |
 |---|---|
-| `meta/schema` | `{ "version": 1 }` |
-| `gfx/drawing` | `{ "w": 800, "h": 600, "bg": "#ffffff" or null, "items": [...], "rev": 1, "by": "user" or "claude", "at": "<ISO 8601 UTC>" }` |
+| `meta/schema` | `{ "version": 2 }`. The page reads version 1 and writes version 2 at the first save. A higher version opens the page read-only. |
+| `gfx/drawing` | `{ "unit": "mm", "ratio": "A", "w": 297, "h": 210, "bg": "#ffffff" or null, "items": [...], "rev": 1, "by": "user" or "claude", "at": "<ISO 8601 UTC>" }` |
 
-All lengths are in px (SVG user units). The first item in `items` is at the back.
+- `unit`: `px`, `mm`, `cm`, `m`, `in` or `ft` (default `px`, as in version 1). All lengths of the drawing and its items are in this unit (1 SVG user unit = 1 drawing unit). CSS defines 1 in = 96 px.
+- `ratio`: the lock of long side to short side: `free`, `1:1`, `4:3`, `3:2`, `16:9` or `A` (√2, ISO 216).
+- The SVG export writes `width` and `height` with the unit; SVG has no m and ft, so the export uses mm and in for them.
+- Limits are in real size, so they are the same in all units: drawing width and height 0.1 to 400 000 px (about 105 m), coordinates up to 4 000 000 px. Numbers keep 14 significant digits.
+- ⚠️ A page of version 0.1.0-dev with data model 1 that is still open does not know `unit`. If it saves after a newer page, it drops `unit`, and a mm drawing is then read as px. Reload old pages after an update.
+- The first item in `items` is at the back.
 
 | Type | Fields |
 |---|---|
@@ -42,11 +47,17 @@ All lengths are in px (SVG user units). The first item in `items` is at the back
 | `path` | `pts`: 2 to 2000 points `[x, y]`, `closed`: boolean |
 | `text` | `x`, `y` (anchor point on the base line; `anchor` sets if it is the start, middle or end of the text), `text`, `size`, `font` (`sans`, `serif`, `mono`), `weight` (`normal`, `bold`), `anchor` (`start`, `middle`, `end`) |
 
-Fields of all items: `id` (`^[a-z0-9_-]{1,40}$`, unique), `type`, `name` (optional), `hidden`, `locked`, `fill` and `stroke` (hex color or `"none"`), `sw` (stroke width, px), `opacity` (0 to 1). The page validates all data. It leaves out data that it does not know and shows it in the Problems panel.
+Fields of all items: `id` (`^[a-z0-9_-]{1,40}$`, unique), `type`, `name` (optional), `hidden`, `locked`, `fill` and `stroke` (hex color or `"none"`), `sw` (stroke width, drawing units), `opacity` (0 to 1). The page validates all data. It leaves out data that it does not know and shows it in the Problems panel.
 
 ## Tests
 
-None yet. A manual headless smoke test (draw, move, undo, save, export) ran on 2026-12-05 in Chromium.
+Headless Chromium tests with Playwright (dev dependency `playwright==1.63.0`, then `playwright install chromium`):
+
+```
+python3 -m unittest discover -s tests
+```
+
+`tests/helpers.py` has a mock of the artifact database. Not tested: the real claude.ai database, touch input, Firefox and Safari.
 
 ## License
 
