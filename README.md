@@ -66,7 +66,7 @@ python3 -m unittest discover -s tests
 
 ## License
 
-MIT. See `LICENSE`.
+MIT. See `LICENSE`. Outside resources and their licenses: see `NOTICE.md` (the page uses none; the tests use Playwright, Apache-2.0).
 
 ## AI disclosure
 

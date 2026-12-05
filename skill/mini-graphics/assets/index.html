@@ -23,6 +23,7 @@
     --ed-line: light-dark(#d8dde3, #343941); --ed-input: light-dark(#ffffff, #15171b);
     --ed-accent: light-dark(#0e7c86, #3fb6c0); --ed-accent-bg: light-dark(#e3f3f4, #12363a);
     --ed-err: light-dark(#c62828, #ff7b7b); --ed-err-bg: light-dark(#fdf0f0, #3a1d1f);
+    --ed-pin: light-dark(#d9480f, #ff7a3d);   /* snap lines, as in Mini UI Designer */
     --ed-warn: light-dark(#a15c00, #f0a73a); --ed-warn-bg: light-dark(#fff4e0, #3a2c12);
     --hdr-h: 40px; --ctl-h: 28px; --ctl-sm-h: 24px; --pad: 12px;
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px;
@@ -58,15 +59,23 @@
   #ro-banner { padding: 0 var(--pad); min-height: 40px; display: flex; align-items: center; background: var(--ed-warn-bg); color: var(--ed-warn); border-bottom: 1px solid var(--ed-line); }
 
   /* Left: panel bar (vertical tabs and panels). Middle: toolbar and canvas. Right: draw tools and swatches. */
-  .ed-main { flex: 1; display: grid; min-height: 0; grid-template-columns: 320px minmax(0, 1fr) 240px; }
+  /* Left: panel bar. Middle: toolbar and canvas. Right: draw tools and swatches. The splitters resize the bars (as in Mini UI Designer). */
+  .ed-main { flex: 1; display: grid; min-height: 0; grid-template-areas: "lb ls w rs rb";
+    grid-template-columns: var(--left-w, 320px) 5px minmax(0, 1fr) 5px var(--right-w, 240px); }
+  .ed-left { grid-area: lb; } #split-left { grid-area: ls; } .ed-work { grid-area: w; } #split-right { grid-area: rs; } .ed-right { grid-area: rb; }
+  .ed-split { cursor: col-resize; background: linear-gradient(var(--ed-line), var(--ed-line)) center / 1px 100% no-repeat; touch-action: none; }
+  .ed-split:hover, .ed-split:focus-visible, .ed-split.drag { background: var(--ed-accent); outline: none; }
+  body.dragging, body.dragging * { cursor: grabbing !important; user-select: none; }
+  body.pan-ready .ed-scroll, body.pan-ready .ed-scroll * { cursor: grab !important; }
   .ed-left, .ed-right { background: var(--ed-panel); overflow: auto; }
-  .ed-left { display: grid; grid-template-columns: 44px minmax(0, 1fr); overflow: hidden; border-right: 1px solid var(--ed-line); }
-  .ed-right { border-left: 1px solid var(--ed-line); }
-  .tabs { display: flex; flex-direction: column; border-right: 1px solid var(--ed-line); background: var(--ed-sec); }
-  .tabs button { border: 0; background: none; height: 44px; display: grid; place-items: center; color: var(--ed-muted); position: relative; }
+  .ed-left { display: grid; grid-template-columns: 44px minmax(0, 1fr); overflow: hidden; }
+  .tabs { display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--ed-line); background: var(--ed-sec); }
+  .tabs button { position: relative; height: var(--hdr-h); width: 100%; border: 0; background: none; color: var(--ed-muted); display: flex; align-items: center; justify-content: center; }
+  .tabs button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .tabs button:hover { color: var(--ed-text); }
-  .tabs button[aria-selected="true"] { color: var(--ed-accent); background: var(--ed-panel); box-shadow: inset 2px 0 0 var(--ed-accent); }
-  .tab-badge { position: absolute; top: 4px; right: 3px; min-width: 16px; height: 16px; border-radius: 8px; background: var(--ed-err); color: #fff; font-size: 10px; line-height: 16px; padding: 0 4px; }
+  .tabs button[aria-selected="true"] { color: var(--ed-text); box-shadow: inset 2px 0 0 var(--ed-accent); background: var(--ed-panel); }
+  .tab-badge { position: absolute; top: 3px; right: 2px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px; box-sizing: border-box;
+    background: var(--ed-err); color: #fff; font: 700 9px/14px system-ui, sans-serif; text-align: center; box-shadow: 0 0 0 2px var(--ed-sec); }
   .tab-badge:empty { display: none; }
   .panel-body { overflow: auto; }
   .panel-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; height: var(--hdr-h);
@@ -91,8 +100,8 @@
   .layer .row-btn { flex: 1; text-align: left; border: 0; background: none; padding: 3px 6px; min-height: 26px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; gap: 6px; align-items: center; }
   .layer .row-btn .lt { color: var(--ed-muted); }
   .layer.is-hidden .row-btn { opacity: .45; }
-  .lyr { border: 0; background: none; width: 26px; height: 24px; display: grid; place-items: center; color: var(--ed-muted); opacity: .35; }
-  .layer:hover .lyr, .lyr[aria-pressed="true"] { opacity: 1; }
+  .lyr { border: 0; background: none; width: 0; height: 24px; padding: 0; overflow: hidden; display: grid; place-items: center; color: var(--ed-muted); }
+  .layer:hover .lyr, .layer:focus-within .lyr, .lyr[aria-pressed="true"] { width: 26px; }
   .lyr[aria-pressed="true"] { color: var(--ed-accent); }
   .lyr svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .empty-state b { display: block; font-size: 13px; margin-bottom: 4px; }
@@ -102,9 +111,18 @@
   .ed-work { display: flex; flex-direction: column; min-height: 0; }
   .ed-tools { display: flex; gap: 6px; align-items: center; padding: 0 var(--pad); min-height: var(--hdr-h); border-bottom: 1px solid var(--ed-line); background: var(--ed-panel); overflow: hidden; }
   .ed-tools .sep { flex: 1; }
+  .ed-tools > * { flex: none; }
+  .ed-tools .tb-ico svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; margin-right: 6px; }
+  @media (max-width: 1439px) { .ed-tools .tb-ico { font-size: 0; padding: 0 6px; min-width: var(--ctl-h); } .ed-tools .tb-ico svg { margin: 0; } }
+  .menu-wrap { position: relative; }
+  .menu { position: fixed; z-index: 70; min-width: 200px; background: var(--ed-panel); border: 1px solid var(--ed-line);
+    border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.18); padding: 6px; display: grid; gap: 2px; }
+  .menu label { display: flex; gap: 8px; align-items: center; padding: 4px 6px; border-radius: 4px; font-size: 13px; cursor: pointer; }
+  .menu label:hover { background: var(--ed-sec); }
+  .menu .btn { margin-top: 4px; }
+  #snap-btn.on { color: var(--ed-accent); border-color: var(--ed-accent); }
   .seg { display: inline-flex; border: 1px solid var(--ed-line); border-radius: 6px; overflow: hidden; }
   .seg button { border: 0; background: var(--ed-panel); padding: 0 8px; min-height: calc(var(--ctl-h) - 2px); font-size: 13px; }
-  .seg button + button { border-left: 1px solid var(--ed-line); }
   .seg button:hover { color: var(--ed-accent); }
   .seg button[aria-pressed="true"] { background: var(--ed-accent-bg); color: var(--ed-accent); font-weight: 600; }
   .refpt { flex: none; display: grid; grid-template-columns: repeat(3, 18px); gap: 3px; padding: 3px; border: 1px solid var(--ed-line); border-radius: 6px; width: max-content; }
@@ -116,11 +134,21 @@
   .ed-scroll { position: absolute; inset: var(--ruler) 0 0 var(--ruler); overflow: auto; background: var(--ed-canvas); }
   :root { --ruler: 18px; }
   .ruler { position: absolute; display: block; background: var(--ed-panel); touch-action: none; }
-  #ruler-top { top: 0; left: var(--ruler); right: 0; height: var(--ruler); width: calc(100% - var(--ruler)); cursor: row-resize; border-bottom: 1px solid var(--ed-line); }
-  #ruler-left { left: 0; top: var(--ruler); bottom: 0; width: var(--ruler); height: calc(100% - var(--ruler)); cursor: col-resize; border-right: 1px solid var(--ed-line); }
+  #ruler-top { top: 0; left: var(--ruler); right: 0; height: var(--ruler); width: calc(100% - var(--ruler)); border-bottom: 1px solid var(--ed-line); }
+  #ruler-left { left: 0; top: var(--ruler); bottom: 0; width: var(--ruler); height: calc(100% - var(--ruler)); border-right: 1px solid var(--ed-line); }
+  .guides-edit .ruler { cursor: copy; }   /* as in Mini UI Designer: a drag from the ruler copies out a guide */
   .ruler-corner { position: absolute; left: 0; top: 0; width: var(--ruler); height: var(--ruler); background: var(--ed-sec); border: solid var(--ed-line); border-width: 0 1px 1px 0;
     font-size: 9px; color: var(--ed-muted); display: grid; place-items: center; overflow: hidden; }
-  #art .gd { cursor: col-resize; } #art .gd.y { cursor: row-resize; }
+  #art .gd { cursor: ew-resize; } #art .gd.y { cursor: ns-resize; }
+  #guide-tip { position: fixed; z-index: 61; background: var(--ed-text); color: var(--ed-panel); font-size: 11px;
+    padding: 1px 6px; border-radius: 4px; pointer-events: none; white-space: nowrap; }
+  #marquee { position: fixed; z-index: 45; pointer-events: none; border: 1px solid var(--ed-sel); background: color-mix(in srgb, var(--ed-sel) 12%, transparent); }
+  .g-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .g-row.hl { box-shadow: inset 2px 0 0 var(--gc); }
+  .act-groups { display: grid; grid-template-columns: 58px 1fr; gap: 6px 8px; align-items: center; }
+  .act-groups > span { font-size: 11px; color: var(--ed-muted); }
+  .act-del { border-top: 1px solid var(--ed-line); margin: 8px 0 0 66px; padding-top: 8px; }   /* under the button column (58 px + gap) */
+  .keys-grid h4 { grid-column: 1 / -1; margin: 8px 0 2px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--ed-muted); }
   :root { --guide-color-w: 96px; }   /* width of the color drop-down of a guide row */
   .g-row { display: grid; grid-template-columns: minmax(0, 1fr) var(--guide-color-w) var(--ctl-sm-h); gap: 4px; align-items: center; margin-bottom: 4px; }
   .g-row input, .g-row select { height: var(--ctl-h); border: 1px solid var(--ed-line); border-radius: 6px; padding: 0 6px; background: var(--ed-input); font-size: 13px; width: 100%; }
@@ -138,8 +166,13 @@
   #art .hnd[data-h="ne"], #art .hnd[data-h="sw"] { cursor: nesw-resize; }
 
   .sec { border-bottom: 1px solid var(--ed-line); }
-  .sec-t { display: flex; align-items: center; width: 100%; border: 0; background: var(--ed-sec); padding: 0 var(--pad); min-height: var(--hdr-h);
-    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ed-muted); margin: 0; }
+  .sec-h { margin: 0; }
+  .sec-t { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: var(--ed-sec); padding: 0 var(--pad); min-height: var(--hdr-h);
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ed-muted); text-align: left; }
+  .sec-t::before { content: '▾'; font-size: 10px; width: 10px; }
+  .sec-t[aria-expanded="false"]::before { content: '▸'; }
+  .sec-t:hover { color: var(--ed-text); }
+  .sec-h:has(.sec-t[aria-expanded="false"]) + .sec-b { display: none; }
   .sec-b { padding: 10px var(--pad) 12px; }
   .picker { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
   .pick { border: 1px solid var(--ed-line); background: var(--ed-panel); border-radius: 6px; padding: 4px 6px; min-height: var(--ctl-h);
@@ -163,7 +196,23 @@
   #exp-text { height: 320px; font: 12px ui-monospace, monospace; resize: vertical; }
   .keys-grid { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 13px; }
   .keys-grid kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--ed-line); border-radius: 4px; padding: 1px 5px; background: var(--ed-bg); justify-self: start; }
-  #toast { position: fixed; z-index: 80; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ed-text); color: var(--ed-panel); padding: 8px 12px; border-radius: 8px; font-size: 13px; }
+  #toast { position: fixed; z-index: 80; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; gap: 12px; align-items: center;
+    background: var(--ed-text); color: var(--ed-panel); padding: 8px 12px; border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.25); font-size: 13px; }
+  #toast[hidden] { display: none; }
+  #toast .btn { background: transparent; color: inherit; border-color: currentColor; }
+  .dlg-box.wide { width: min(620px, 94vw); }
+  /* Small windows, as in Mini UI Designer: the bars go below the canvas. */
+  @media (max-width: 900px) {
+    .pick kbd { display: none; }
+    .ed-main { grid-template-areas: "w rb" "lb lb"; grid-template-columns: minmax(0, 1fr) 200px; grid-template-rows: minmax(0, 1fr) minmax(0, 38vh); }
+    .ed-split { display: none; }
+    .ed-right { border-left: 1px solid var(--ed-line); }
+    .ed-left { border-top: 1px solid var(--ed-line); }
+  }
+  @media (max-width: 640px) {
+    .ed-main { grid-template-areas: "rb" "w" "lb"; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(360px, 1fr) auto; overflow: auto; }
+    .ed-right { max-height: 32vh; border-left: 0; border-bottom: 1px solid var(--ed-line); }
+  }
 </style>
 </head>
 <body>
@@ -179,27 +228,31 @@
 </header>
 <div id="ro-banner" role="alert" hidden></div>
 <div id="toast" role="status" hidden></div>
+<div id="guide-tip" hidden></div>
+<div id="marquee" hidden></div>
 
 <div class="ed-main">
   <aside class="ed-left" aria-label="Selection and layers">
     <div class="tabs" role="tablist" aria-orientation="vertical" aria-label="Panels">
-      <button type="button" role="tab" data-tab="inspect" aria-selected="true" aria-label="Inspect" title="Inspect: the selection or the drawing"></button>
-      <button type="button" role="tab" data-tab="layers" aria-selected="false" aria-label="Layers" title="Layers"></button>
-      <button type="button" role="tab" data-tab="guides" aria-selected="false" aria-label="Guides" title="Guides: guide lines of the drawing"></button>
-      <button type="button" role="tab" data-tab="problems" aria-selected="false" aria-label="Problems" title="Problems in the data"><span id="pb-count" class="tab-badge"></span></button>
+      <button type="button" role="tab" id="tab-inspect" aria-controls="pane-inspect" data-tab="inspect" aria-selected="true" aria-label="Inspect" title="Inspect: the selection or the drawing"></button>
+      <button type="button" role="tab" id="tab-layers" aria-controls="pane-layers" data-tab="layers" aria-selected="false" aria-label="Layers" title="Layers"></button>
+      <button type="button" role="tab" id="tab-guides" aria-controls="pane-guides" data-tab="guides" aria-selected="false" aria-label="Guides" title="Guides: guide lines of the drawing"></button>
+      <button type="button" role="tab" id="tab-problems" aria-controls="pane-problems" data-tab="problems" aria-selected="false" aria-label="Problems" title="Problems in the data"><span id="pb-count" class="tab-badge"></span></button>
     </div>
     <div class="panel-body">
       <div class="panel-title" id="panel-title">Inspect</div>
-      <div id="pane-inspect" class="pane" role="tabpanel"></div>
-      <div id="pane-layers" class="pane" role="tabpanel" hidden></div>
-      <div id="pane-guides" class="pane" role="tabpanel" hidden></div>
-      <div id="pane-problems" class="pane" role="tabpanel" hidden>
+      <div id="pane-inspect" class="pane" role="tabpanel" aria-labelledby="tab-inspect"></div>
+      <div id="pane-layers" class="pane" role="tabpanel" aria-labelledby="tab-layers" hidden></div>
+      <div id="pane-guides" class="pane" role="tabpanel" aria-labelledby="tab-guides" hidden></div>
+      <div id="pane-problems" class="pane" role="tabpanel" aria-labelledby="tab-problems" hidden>
         <p class="hint">Data that the page cannot use. It is left out; ask Claude to fix it.</p>
         <div class="empty-state" id="problems-empty"><b>No problems.</b></div>
         <ul id="problems"></ul>
       </div>
     </div>
   </aside>
+  <div class="ed-split" id="split-left" data-side="left" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the left bar"
+    title="Drag: width of the bar. Double-click or Home: default width."></div>
 
   <section class="ed-work">
     <div class="ed-tools" role="toolbar" aria-label="Canvas">
@@ -209,16 +262,18 @@
         <button type="button" data-z="+" title="Zoom in (Ctrl+wheel)" aria-label="Zoom in">+</button>
         <button type="button" data-z="fit" title="Fit the drawing">Fit</button>
       </span>
-      <button type="button" class="btn" id="grid-btn" aria-pressed="false" title="Show the grid (G)">Show grid</button>
+      <button type="button" class="btn tb-ico" id="grid-btn" data-ico="grid" aria-pressed="false" aria-label="Grid" title="Show the grid (G)">Grid</button>
       <input type="number" class="tb-num" id="grid-size" step="any" value="10" aria-label="Grid step in drawing units" title="Grid step in drawing units">
-      <button type="button" class="btn" id="guides-btn" aria-pressed="true" title="Show the guide lines">Show guides</button>
-      <span class="meta">Snap</span>
-      <span class="seg snap-seg" id="snap" role="group" aria-label="Snap to">
-        <button type="button" data-snap="page" aria-pressed="false" title="Snap to the edges and the center of the drawing">Page</button>
-        <button type="button" data-snap="objects" aria-pressed="false" title="Snap to the edges and centers of other items">Objects</button>
-        <button type="button" data-snap="grid" aria-pressed="false" title="Snap to the grid">Grid</button>
-        <button type="button" data-snap="guides" aria-pressed="false" title="Snap to the guide lines">Guides</button>
-        <button type="button" data-snap="none" aria-pressed="false" title="No snapping">None</button>
+      <button type="button" class="btn tb-ico" id="guides-btn" data-ico="show-guides" aria-pressed="true" aria-label="Guides" title="Show the guide lines">Guides</button>
+      <span class="menu-wrap">
+        <button type="button" class="btn tb-ico" id="snap-btn" data-ico="snap" aria-haspopup="dialog" aria-expanded="false" aria-controls="snap" aria-label="Snap" title="Snap to page, objects, grid or guides">Snap</button>
+        <div class="menu" id="snap" role="group" aria-label="Snap to" tabindex="-1" hidden>
+          <label title="Snap to the edges and the center of the drawing"><input type="checkbox" data-snap="page"> Page</label>
+          <label title="Snap to the edges and centers of other items"><input type="checkbox" data-snap="objects"> Objects</label>
+          <label title="Snap to the grid"><input type="checkbox" data-snap="grid"> Grid</label>
+          <label title="Snap to the guide lines"><input type="checkbox" data-snap="guides"> Guides</label>
+          <button type="button" class="btn sm" data-snap="none" title="No snapping">None</button>
+        </div>
       </span>
       <span class="sep"></span>
       <button type="button" class="btn icon-btn" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled></button>
@@ -231,18 +286,20 @@
       <div class="ed-scroll" id="scroll"><div id="stage"></div></div>
     </div>
   </section>
+  <div class="ed-split" id="split-right" data-side="right" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the right bar"
+    title="Drag: width of the bar. Double-click or Home: default width."></div>
 
   <aside class="ed-right" aria-label="Draw and color">
-    <section class="sec">
-      <h2 class="sec-t">Draw</h2>
-      <div class="sec-b">
+    <section class="sec" data-sec="draw">
+      <h2 class="sec-h"><button type="button" class="sec-t" aria-expanded="true" aria-controls="sec-draw">Draw</button></h2>
+      <div class="sec-b" id="sec-draw">
         <div class="picker" id="tools" role="toolbar" aria-label="Tools"></div>
         <p class="hint" id="tool-hint"></p>
       </div>
     </section>
-    <section class="sec">
-      <h2 class="sec-t">Swatches</h2>
-      <div class="sec-b">
+    <section class="sec" data-sec="swatches">
+      <h2 class="sec-h"><button type="button" class="sec-t" aria-expanded="true" aria-controls="sec-swatches">Swatches</button></h2>
+      <div class="sec-b" id="sec-swatches">
         <div class="swatches" id="swatches"></div>
         <p class="hint">Click: fill of the selection. Shift+click: stroke.</p>
       </div>
@@ -313,28 +370,45 @@ const DEFAULT_SW_PX = 2;                  // stroke width of new lines and paths
 // The DEFAULT_*, DUP_*, NUDGE_* and GRID_* values in px are changed to a round value in the drawing unit (fromPx).
 const SHAPE_FILL = '#4f8cf7';             // fill of new closed shapes
 const INK = '#1f2328';                    // stroke and text color of new items
-const SNAP_COLOR = '#d6198a';             // snap lines: the guide color of Mini UI Designer
 const DUP_OFFSET_PX = 10;                 // offset of a duplicate
 const NUDGE_PX = 1, NUDGE_BIG_PX = 10;    // arrow key steps
 const DEFAULT_GRID_PX = 10;               // grid step of a new drawing
 const GUIDES_MAX = 50;                    // guides on each axis (as in Mini UI Designer)
 // Guide colors (the palette of Mini UI Designer). New guides take the colors in turn.
-const GUIDE_COLORS = { cyan: '#0891b2', magenta: '#d6198a', green: '#16a34a', orange: '#ea580c', purple: '#7c3aed', red: '#dc2626' };
-const GUIDE_DEFAULT_COLOR = 'cyan';
+const GUIDE_COLORS = { magenta: '#d6198a', cyan: '#0891b2', green: '#16a34a', orange: '#ea580c', purple: '#7c3aed', red: '#dc2626' };
+const GUIDE_DEFAULT_COLOR = 'magenta';
+const nextGuideColor = () => { const names = Object.keys(GUIDE_COLORS); return names[(D.guides.x.length + D.guides.y.length) % names.length]; };
 const RULER_LABEL_PX = 60;                // smallest screen distance between two ruler labels
 const RULER_TICK_PX = 6;                  // smallest screen distance between two ruler ticks
-const RULER_FONT = '9px system-ui, sans-serif';
-const RULER_TEXT_PX = 9;                  // base line of the ruler labels from the outer edge
+const RULER_FONT = '10px system-ui, sans-serif'; // as in Mini UI Designer
+const RULER_TEXT_PX = 10;                 // base line of the ruler labels from the outer edge
+const RULER_MAJOR_PX = 8, RULER_MINOR_PX = 4; // tick lengths, as in Mini UI Designer
+const PICKER_COLS = 2;                    // columns of the tool picker (CSS .picker)
 const RULER_TEXT_GAP_PX = 2;              // label distance from its tick
-const RULER_MINOR_FRACTION = 1 / 3;       // length of a small tick, as part of the ruler depth
 const LABEL_GROW = 2.5;                   // 1, 2, 5 steps: 2.5 times a step is always at least the next step
 const TICK_EPS = 1e-6;                    // float tolerance: a tick value is a multiple of the label step
 const GUIDE_HIT_PX = 6;                   // screen width of the invisible hit line of a guide
-const DASH_PX = 4;                        // dash length of a guide in progress
+const SEL_COLOR = '#1660e8';              // selection frame, handles and hover outline (--ed-sel of Mini UI Designer)
+const SEL_FRAME_PX = 2;                   // screen width of the selection frame of one item
+const HANDLE_R_PX = 2, HANDLE_STROKE_PX = 1.5; // handles as in Mini UI Designer
+const SEL_LABEL_FONT_PX = 11, SEL_LABEL_PAD_PX = 6, SEL_LABEL_GAP_PX = 6, SEL_LABEL_R_PX = 3; // size label below the selection
+const SEL_LABEL_LINE = 16 / 11, SEL_LABEL_BASE = 12 / 11; // label height and base line, as parts of the font size
+const GUIDE_DRAG_OPACITY = 0.8, GUIDE_DEL_OPACITY = 0.3; // a guide in a drag; a guide over its ruler (it goes away)
+const DBL_MS = 400;                       // two presses within this time are a double-click
+const GUIDE_HL_PX = 3;                    // screen width of a guide whose row in the Guides panel is under the pointer
+const MARQUEE_MIN_PX = 3;                 // a smaller frame drag is a click on the background
+const MENU_GAP_PX = 4;                    // space between a toolbar button and its menu
+const GUIDE_TIP_OFFSET_PX = 12;           // the value tip is this far right and down from the pointer
+const SHOW_DIGITS = 4;                    // significant digits of sizes in labels and tips (data keeps SIG_DIGITS)
+const shown = v => +v.toPrecision(SHOW_DIGITS);
+const SEL_LABEL_WEIGHT = 600;             // font weight of the size label, as in Mini UI Designer
+const MULTI_FRAME_PX = 1;                 // frame width when several items are selected
+const HALO_PX = 1;                        // white halo on each side of the selection frame
+const GUIDE_PX = 1;                       // screen width of a guide
 const SNAP_DIST_PX = 8;                   // screen distance at which an edge or center snaps to a page or item line
 const GRID_SHOW_MIN_PX = 4;               // smallest screen step at which the grid shows
 const FIT_PAD_PX = 40;                    // screen space around the drawing after Fit
-const TOAST_MS = 2500;
+const TOAST_MS = 6000;                    // as in Mini UI Designer: time to read and to click Undo
 const URL_REVOKE_MS = 1000;               // time for the browser to start a download before the URL goes
 const LINE_HEIGHT = '1.2em';              // line distance of multi-line text
 const CHECKER_PX = 16;                    // tile of the transparent background
@@ -350,11 +424,15 @@ const TYPES = ['rect', 'ellipse', 'triangle', 'polygon', 'line', 'path', 'text']
 const SWATCHES = ['none', '#000000', '#ffffff', '#1f2328', '#57606a', '#d8dde3',
   '#c62828', '#ef6c00', '#f9a825', '#2e7d32', '#0e7c86', '#1660e8', '#3730a3', '#8e24aa', '#d6198a', '#795548', '#4f8cf7', '#a5d6a7'];
 
+// Paths of the 24 x 24 icons. The tab, undo, redo and guide icons are the ones of Mini UI Designer.
 const ICONS = {
-  inspect: 'M4 4l7 16 2-7 7-2z',
-  layers: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',
-  problems: 'M12 3l10 18H2zM12 10v5M12 18v.5',
-  guides: 'M3 8h18M8 3v18M3 16h4M16 3v4',
+  inspect: 'M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1M15 5v4M9 10v4M17 15v4',
+  layers: 'M12 4l8 4-8 4-8-4zM4 12l8 4 8-4M4 16l8 4 8-4',
+  problems: 'M12 4l9 16H3zM12 10v4M12 17h.01',
+  guides: 'M3 8h18M3 16h18M9 3v18M15 3v18',
+  'show-guides': 'M3 8h18M9 3v18',
+  grid: 'M4 4h16v16H4zM4 10h16M4 15h16M10 4v16M15 4v16',
+  snap: 'M6 3v8a6 6 0 0012 0V3M6 7h4M14 7h4',
   select: 'M5 3l6 16 2.5-6.5L20 10z',
   rect: 'M4 6h16v12H4z',
   ellipse: 'M12 5c4.4 0 8 3.1 8 7s-3.6 7-8 7-8-3.1-8-7 3.6-7 8-7z',
@@ -364,8 +442,8 @@ const ICONS = {
   triangle: 'M12 4l9 16H3z',
   polygon: 'M12 3l8 5v8l-8 5-8-5V8z',
   pencil: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4',
-  undo: 'M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3',
-  redo: 'M15 14l5-5-5-5M20 9H9a5 5 0 000 10h3',
+  undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3',
+  redo: 'M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3',
   eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 110 6 3 3 0 010-6z',
   lock: 'M6 11h12v9H6zM9 11V8a3 3 0 016 0v3',
 };
@@ -384,6 +462,8 @@ const TOOLS = [
 // ================================================================ helpers
 
 const $ = s => document.querySelector(s);
+// The modifier key name of this system: ⌘ on a Mac, Ctrl elsewhere.
+const MOD = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl';
 const rnd = v => v === 0 ? 0 : +v.toPrecision(SIG_DIGITS);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const isNum = (v, a, b) => typeof v === 'number' && Number.isFinite(v) && v >= a && v <= b;
@@ -431,7 +511,19 @@ function h(tag, attrs, ...kids) {
 }
 function setStatus(msg, isError) { const el = $('#status'); el.textContent = msg; el.className = isError ? 'err' : ''; }
 let toastTimer = 0;
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, TOAST_MS); }
+let toastUndoAt = -1;   // undoStack length when an Undo toast opened; a later change makes its Undo invalid
+// A short message with one optional action, for example "Deleted · Undo" (as in Mini UI Designer).
+function toast(msg, actionLabel, action) {
+  const t = $('#toast');
+  t.replaceChildren(h('span', { text: msg }), actionLabel ? h('button', { type: 'button', class: 'btn sm', onclick: () => { t.hidden = true; action(); } }, actionLabel) : null);
+  t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, TOAST_MS);
+  toastUndoAt = -1;
+}
+// A toast whose Undo undoes exactly the step just made: after a later change the toast goes away.
+function toastUndo(msg) {
+  toast(msg, 'Undo', () => { if (undoStack.length === toastUndoAt) undo(); if (art) art.focus({ preventScroll: true }); });
+  toastUndoAt = undoStack.length;
+}
 
 // ================================================================ data model and validation
 
@@ -705,6 +797,9 @@ const defaultView = () => ({ grid: false, guides: true, grid_px: DEFAULT_GRID_PX
 let V = defaultView();
 const gridStep = () => rnd(V.grid_px / upx());   // grid step in drawing units
 let snapLines = { x: [], y: [] };   // page and item lines of the current snap, for the overlay
+let hoverId = null;                 // the item under the pointer, for the hover outline
+let lastGuidePress = null;          // { key, t }: a press on a guide without a move, for the double-click
+let guideHl = null;                 // the guide of the Guides row under the pointer ('x:0')
 let refPt = { fx: 0, fy: 0 };       // reference point of the Inspector: 0, 0.5 or 1 of the box width and height
 let undoStack = [], redoStack = [];
 let saveTimer = 0, lastWritten = null, schemaWritten = false;
@@ -738,6 +833,7 @@ function change(fn) {
   if (JSON.stringify(D) === before) { render(); return; }
   if (breaksLimits(before)) { D = JSON.parse(before); sel = sel.filter(byId); render(); return; }
   pushUndo(before);
+  if (toastUndoAt >= 0) { $('#toast').hidden = true; toastUndoAt = -1; }   // an Undo toast refers to the step before this one
   scheduleSave();
   render();
 }
@@ -815,7 +911,7 @@ async function save() {
     if (!schemaWritten) { await store.set(SCHEMA_PATH, { version: SCHEMA_VERSION }); schemaWritten = true; }
     await store.set(DOC_PATH, doc);
     lastWritten = text;
-    setStatus('Saved ' + new Date().toLocaleTimeString());
+    setStatus('Saved ' + new Date().toLocaleTimeString() + '.');
   } catch (e) { ownTexts.delete(text); setStatus('Save error: ' + errText(e) + '. Changes are only in this page.', true); }
   saving = false;
   if (saveAgain) { saveAgain = false; save(); }
@@ -875,9 +971,9 @@ function buildCanvas() {
   gridRect = svgEl('rect', { x: 0, y: 0, fill: 'url(#grid-pat)' });
   gGrid.appendChild(gridRect);
   gGuides = svgEl('g', { 'pointer-events': 'none' });
-  gGuideHits = svgEl('g');   // below the items: a click on an item under a guide selects the item
+  gGuideHits = svgEl('g');   // above the items, as in Mini UI Designer: a guide can be grabbed everywhere (a narrow band)
   gOver = svgEl('g');
-  art.append(artBg, gGuideHits, gShapes, gGrid, gGuides, gOver);
+  art.append(artBg, gShapes, gGrid, gGuides, gGuideHits, gOver);
   stage.appendChild(art);
   art.addEventListener('pointerdown', onDown);
   art.addEventListener('pointermove', onMove);
@@ -887,6 +983,7 @@ function buildCanvas() {
     if (drag && drag.kind === 'guide') cancelGuideDrag(); else if (drag && drag.kind === 'pencil') cancelPencil(); else onUp(ev);
   });
   art.addEventListener('dblclick', onDbl);
+  art.addEventListener('pointerleave', () => { if (hoverId) { hoverId = null; renderOverlay(); } });
 }
 
 function layoutCanvas() {
@@ -908,8 +1005,12 @@ function layoutCanvas() {
   $('#grid-btn').setAttribute('aria-pressed', String(V.grid));
   $('#guides-btn').setAttribute('aria-pressed', String(V.guides));
   const anySnap = Object.values(V.snap).some(Boolean);
-  $('#snap [data-snap=guides]').title = V.guides ? 'Snap to the guide lines' : 'Snap to the guide lines (off while the guides are hidden)';
-  for (const b of document.querySelectorAll('#snap [data-snap]')) b.setAttribute('aria-pressed', String(b.dataset.snap === 'none' ? !anySnap : V.snap[b.dataset.snap]));
+  $('#snap [data-snap=guides]').parentElement.title = V.guides ? 'Snap to the guide lines' : 'Snap to the guide lines (off while the guides are hidden)';
+  for (const b of document.querySelectorAll('#snap input[data-snap]')) b.checked = V.snap[b.dataset.snap];
+  $('#snap-btn').classList.toggle('on', anySnap);
+  $('#snap-btn').title = 'Snap to page, objects, grid or guides (' + (anySnap ? 'on' : 'off') + ')';
+  $('#snap-btn').setAttribute('aria-label', 'Snap (' + (anySnap ? 'on' : 'off') + ')');
+  $('.canvas-wrap').classList.toggle('guides-edit', V.guides && !readOnly);
   $('#zoom-val').textContent = (zoom >= ZOOM_ROUND_MIN ? Math.round(zoom * 100) : +(zoom * 100).toPrecision(2)) + '%';
 }
 
@@ -939,9 +1040,26 @@ function renderOverlay() {
   gOver.replaceChildren();
   const px = 1 / spu();   // one screen px in drawing units
   const items = selItems().filter(it => !it.hidden);
+  // The item under the pointer (Select tool): a thin outline, as in Mini UI Designer.
+  const hov = hoverId && !sel.includes(hoverId) && tool === 'select' && !drag ? byId(hoverId) : null;
+  if (hov && !hov.hidden) { const b = bboxOf(hov); gOver.appendChild(svgEl('rect', { x: b.x, y: b.y, width: b.w, height: b.h, fill: 'none', stroke: SEL_COLOR, 'stroke-width': px, 'pointer-events': 'none' })); }
+  // Selection frame: 2 px blue with a white halo, so that it shows on all colors. Several items: 1 px.
+  const fw = (items.length > 1 ? MULTI_FRAME_PX : SEL_FRAME_PX) * px;
   for (const it of items) {
     const b = bboxOf(it);
-    gOver.appendChild(svgEl('rect', { x: b.x, y: b.y, width: b.w, height: b.h, fill: 'none', stroke: '#1660e8', 'stroke-width': px, 'stroke-dasharray': items.length > 1 ? 4 * px : null, 'pointer-events': 'none' }));
+    gOver.appendChild(svgEl('rect', { x: b.x, y: b.y, width: b.w, height: b.h, fill: 'none', stroke: '#ffffff', 'stroke-width': fw + 2 * HALO_PX * px, 'pointer-events': 'none' }));
+    gOver.appendChild(svgEl('rect', { x: b.x, y: b.y, width: b.w, height: b.h, fill: 'none', stroke: SEL_COLOR, 'stroke-width': fw, 'pointer-events': 'none' }));
+  }
+  // Size label below the selection: "type · W × H unit" (one item) or "n items · W × H unit".
+  const ub = unionBox(items.map(bboxOf));
+  if (ub && !(drag && drag.kind === 'draw')) {
+    const txt = (items.length === 1 ? items[0].type : items.length + ' items') + ' · ' + shown(ub.w) + ' × ' + shown(ub.h) + ' ' + D.unit;
+    const fs = SEL_LABEL_FONT_PX * px, padx = SEL_LABEL_PAD_PX * px, cx = ub.x + ub.w / 2, ty = ub.y + ub.h + SEL_LABEL_GAP_PX * px;
+    const bg = svgEl('rect', { y: ty, height: fs * SEL_LABEL_LINE, rx: SEL_LABEL_R_PX * px, fill: SEL_COLOR, 'pointer-events': 'none' });
+    const t = svgEl('text', { x: cx, y: ty + fs * SEL_LABEL_BASE, 'font-size': fs, 'font-weight': SEL_LABEL_WEIGHT, 'font-family': 'system-ui, sans-serif', 'text-anchor': 'middle', fill: '#ffffff', 'pointer-events': 'none' });
+    t.textContent = txt; gOver.append(bg, t);
+    const tw = t.getComputedTextLength();   // measured after it is in the page: the background fits the text
+    bg.setAttribute('x', String(cx - tw / 2 - padx)); bg.setAttribute('width', String(tw + 2 * padx));
   }
   // Resize handles: one selected item, not text and not locked.
   if (items.length === 1 && items[0].type !== 'text' && !items[0].locked && !readOnly && tool === 'select') {
@@ -950,7 +1068,7 @@ function renderOverlay() {
     for (const [k, [fx, fy]] of Object.entries(pos)) {
       if (b.w === 0 && fx === .5) continue;
       if (b.h === 0 && fy === .5) continue;
-      gOver.appendChild(svgEl('rect', { class: 'hnd', 'data-h': k, x: b.x + b.w * fx - s / 2, y: b.y + b.h * fy - s / 2, width: s, height: s, fill: '#ffffff', stroke: '#1660e8', 'stroke-width': px }));
+      gOver.appendChild(svgEl('rect', { class: 'hnd', 'data-h': k, x: b.x + b.w * fx - s / 2, y: b.y + b.h * fy - s / 2, width: s, height: s, rx: HANDLE_R_PX * px, fill: '#ffffff', stroke: SEL_COLOR, 'stroke-width': HANDLE_STROKE_PX * px }));
     }
   }
   // The pencil stroke in progress.
@@ -959,13 +1077,14 @@ function renderOverlay() {
   if (drag && drag.kind === 'newguide' && drag.pos !== null) {
     const mm = MARGIN_PX / spu();
     const a = drag.axis === 'x' ? { x1: drag.pos, x2: drag.pos, y1: -mm, y2: D.h + mm } : { y1: drag.pos, y2: drag.pos, x1: -mm, x2: D.w + mm };
-    gOver.appendChild(svgEl('line', { ...a, stroke: GUIDE_COLORS[GUIDE_DEFAULT_COLOR], 'stroke-width': px, 'stroke-dasharray': DASH_PX * px, 'pointer-events': 'none' }));
+    // As in Mini UI Designer: the new guide shows solid, in the color it will get, faded while it is over the ruler.
+    gOver.appendChild(svgEl('line', { ...a, stroke: GUIDE_COLORS[nextGuideColor()], 'stroke-width': px, opacity: drag.del ? GUIDE_DEL_OPACITY : GUIDE_DRAG_OPACITY, 'pointer-events': 'none' }));
   }
   // The page and item lines of the current snap.
   const m = MARGIN_PX / spu();
   if (!drag && !draft) snapLines = { x: [], y: [] };   // lines show only during a drag or a path in progress
-  for (const x of snapLines.x) gOver.appendChild(svgEl('line', { x1: x, x2: x, y1: -m, y2: D.h + m, stroke: SNAP_COLOR, 'stroke-width': px, 'pointer-events': 'none' }));
-  for (const y of snapLines.y) gOver.appendChild(svgEl('line', { y1: y, y2: y, x1: -m, x2: D.w + m, stroke: SNAP_COLOR, 'stroke-width': px, 'pointer-events': 'none' }));
+  for (const x of snapLines.x) gOver.appendChild(svgEl('line', { x1: x, x2: x, y1: -m, y2: D.h + m, style: 'stroke: var(--ed-pin)', 'stroke-width': px, 'pointer-events': 'none' }));
+  for (const y of snapLines.y) gOver.appendChild(svgEl('line', { y1: y, y2: y, x1: -m, x2: D.w + m, style: 'stroke: var(--ed-pin)', 'stroke-width': px, 'pointer-events': 'none' }));
   // The rubber band of a draw drag, and the path in progress.
   if (drag && drag.kind === 'draw' && drag.temp) {
     const e = shapeEl(drag.temp); e.setAttribute('pointer-events', 'none'); e.setAttribute('opacity', String(PREVIEW_OPACITY)); gOver.appendChild(e);
@@ -986,8 +1105,14 @@ function renderGuides() {
     const moving = drag && drag.kind === 'guide' && drag.axis === axis && drag.index === i;
     const pos = moving ? drag.pos : g.pos;
     const a = axis === 'x' ? { x1: pos, x2: pos, y1: -m, y2: D.h + m } : { y1: pos, y2: pos, x1: -m, x2: D.w + m };
-    gGuides.appendChild(svgEl('line', { ...a, stroke: GUIDE_COLORS[g.color], 'stroke-width': px }));
-    if (active) gGuideHits.appendChild(svgEl('line', { ...a, class: 'gd ' + axis, 'data-guide': axis + ':' + i, stroke: 'transparent', 'stroke-width': GUIDE_HIT_PX * px, 'pointer-events': 'stroke' }));
+    const hl = guideHl === axis + ':' + i;
+    gGuides.appendChild(svgEl('line', { ...a, stroke: GUIDE_COLORS[g.color], 'stroke-width': (hl ? GUIDE_HL_PX : GUIDE_PX) * px,
+      opacity: moving ? (drag.del ? GUIDE_DEL_OPACITY : GUIDE_DRAG_OPACITY) : null }));
+    if (active) {
+      const hit = svgEl('line', { ...a, class: 'gd ' + axis, 'data-guide': axis + ':' + i, stroke: 'transparent', 'stroke-width': GUIDE_HIT_PX * px, 'pointer-events': 'stroke' });
+      const t = svgEl('title'); t.textContent = (axis === 'x' ? 'Vertical' : 'Horizontal') + ' guide ' + g.pos + ' ' + D.unit + '. Drag to move, onto the ruler to delete. Double-click: exact value.';
+      hit.appendChild(t); gGuideHits.appendChild(hit);
+    }
   });
 }
 
@@ -996,6 +1121,7 @@ function drawRulers() {
   $('#ruler-unit').textContent = D.unit;
   // A canvas cannot read light-dark() tokens: take the resolved colors from elements that use them.
   const bg = getComputedStyle($('#ruler-top')).backgroundColor, ink = getComputedStyle($('#ruler-unit')).color;
+  const text = getComputedStyle(document.body).color, line = getComputedStyle($('#ruler-top')).borderBottomColor;
   const inv = art.getScreenCTM() ? art.getScreenCTM().inverse() : null;
   if (!inv) return;
   const k = spu();
@@ -1011,23 +1137,23 @@ function drawRulers() {
     const len = axis === 'x' ? r.width : r.height, depth = axis === 'x' ? r.height : r.width;
     // Drawing value at the start of the ruler: from the screen position through the inverse canvas matrix.
     const start = axis === 'x' ? inv.a * r.left + inv.e : inv.d * r.top + inv.f;
-    g.strokeStyle = ink; g.fillStyle = ink; g.font = RULER_FONT; g.lineWidth = 1;
-    g.beginPath();
+    g.fillStyle = text; g.font = RULER_FONT; g.lineWidth = 1 / dpr;
+    const major = new Path2D(), minor = new Path2D();
     // A 1 device px line is sharp only at the center of a device pixel: round in device px, then add half a pixel.
     const crisp = x => (Math.round(x * dpr) + 0.5) / dpr;
     for (let v = Math.floor(start / tick) * tick; (v - start) * k <= len; v += tick) {
       const s = crisp((v - start) * k);
-      const major = Math.abs(v / label - Math.round(v / label)) < TICK_EPS;
-      const tl = major ? depth : depth * RULER_MINOR_FRACTION;
-      if (axis === 'x') { g.moveTo(s, depth); g.lineTo(s, depth - tl); } else { g.moveTo(depth, s); g.lineTo(depth - tl, s); }
-      if (major) {
+      const isMajor = Math.abs(v / label - Math.round(v / label)) < TICK_EPS;
+      const tl = isMajor ? RULER_MAJOR_PX : RULER_MINOR_PX, pth = isMajor ? major : minor;
+      if (axis === 'x') { pth.moveTo(s, depth); pth.lineTo(s, depth - tl); } else { pth.moveTo(depth, s); pth.lineTo(depth - tl, s); }
+      if (isMajor) {
         const text = String(rnd(v));
         if (axis === 'x') g.fillText(text, s + RULER_TEXT_GAP_PX, RULER_TEXT_PX);
         else { g.save(); g.translate(RULER_TEXT_PX, s + RULER_TEXT_GAP_PX); g.rotate(-Math.PI / 2); g.textAlign = 'right'; g.fillText(text, 0, 0); g.restore(); }
       }
     }
-    g.lineWidth = 1 / dpr;
-    g.stroke();
+    g.strokeStyle = ink; g.stroke(major);
+    g.strokeStyle = line; g.stroke(minor);
   }
 }
 
@@ -1117,8 +1243,11 @@ function onDown(ev) {
   const p = toDoc(ev);
   if (readOnly && tool !== 'select') return;
   if (tool === 'select' && ev.target.closest('[data-guide]') && !readOnly) {
-    const [axis, i] = ev.target.closest('[data-guide]').dataset.guide.split(':');
-    drag = { kind: 'guide', axis, index: +i, pos: D.guides[axis][+i].pos, before: JSON.stringify(D) };
+    const key = ev.target.closest('[data-guide]').dataset.guide, [axis, i] = key.split(':');
+    // A second press on the same guide soon after a press without a move is a double-click: the value dialog.
+    // (The drag start builds the guide lines again, so the browser sends no dblclick event.)
+    if (lastGuidePress && lastGuidePress.key === key && ev.timeStamp - lastGuidePress.t < DBL_MS) { lastGuidePress = null; editGuide(axis, +i); return; }
+    drag = { kind: 'guide', axis, index: +i, pos: D.guides[axis][+i].pos, before: JSON.stringify(D), key, t: ev.timeStamp };
     art.setPointerCapture(ev.pointerId);
     return;
   }
@@ -1130,7 +1259,11 @@ function onDown(ev) {
     } else {
       const g = ev.target.closest('[data-id]');
       const id = g ? g.dataset.id : null;
-      if (!id) { sel = []; drag = null; render(); return; }
+      if (!id) {   // the background: a selection frame (as in Mini UI Designer)
+        drag = { kind: 'marquee', start: p, cx: ev.clientX, cy: ev.clientY, base: ev.shiftKey ? sel.slice() : [], pointerId: ev.pointerId };
+        art.setPointerCapture(ev.pointerId);
+        return;
+      }
       if (ev.shiftKey) { sel = sel.includes(id) ? sel.filter(s => s !== id) : [...sel, id]; render(); return; }
       if (!sel.includes(id)) sel = [id];
       if (readOnly) { render(); return; }
@@ -1175,8 +1308,13 @@ function onMove(ev) {
   if (drag && drag.kind === 'pan') { scroll.scrollLeft = drag.sl - (ev.clientX - drag.cx); scroll.scrollTop = drag.st - (ev.clientY - drag.cy); return; }
   const p = toDoc(ev);
   if (draft) { hover = snapPoint(p); renderOverlay(); }
-  if (!drag) return;
-  if (drag.kind === 'guide' || drag.kind === 'newguide') { moveGuide(drag, p); return; }
+  if (!drag) {
+    const g = tool === 'select' ? ev.target.closest('[data-id]') : null, id = g ? g.dataset.id : null;
+    if (id !== hoverId) { hoverId = id; renderOverlay(); }
+    return;
+  }
+  if (drag.kind === 'marquee') { moveMarquee(drag, p, ev); return; }
+  if (drag.kind === 'guide' || drag.kind === 'newguide') { moveGuide(drag, p, ev); return; }
   if (drag.kind === 'pencil') {
     // Coalesced events give all points of a fast stroke, not only one point for each frame.
     const evs = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [];
@@ -1194,6 +1332,7 @@ function onMove(ev) {
     let dx = p.x - drag.start.x, dy = p.y - drag.start.y;
     if (!drag.moved && Math.hypot(dx, dy) * spu() < CLICK_SIZE_PX) return;
     drag.moved = true;
+    document.body.classList.add('dragging');
     let lockX = false, lockY = false;
     if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) { dy = 0; lockY = true; } else { dx = 0; lockX = true; } }   // move on one axis
     if (drag.box) ({ dx, dy } = snapBox(drag.box, dx, dy, new Set(drag.orig.map(o => o.id)), lockX, lockY));
@@ -1232,6 +1371,8 @@ function onUp(ev) {
   if (!drag || otherPointer(ev)) return;
   const d = drag; drag = null;
   snapLines = { x: [], y: [] };
+  document.body.classList.remove('dragging');
+  if (d.kind === 'marquee') { endMarquee(d, ev); return; }
   try { art.releasePointerCapture(ev.pointerId); } catch (e) { /* no capture */ }
   if (d.kind === 'pan') { scroll.classList.remove('panning'); releaseHeld(); return; }
   if (d.kind === 'guide' || d.kind === 'newguide') { endGuide(d, ev); releaseHeld(); return; }
@@ -1258,17 +1399,28 @@ function onUp(ev) {
 function onDbl(ev) {
   if (tool === 'path' && draft) { finishPath(false); return; }   // the 2nd click of the double-click adds no point (same position)
   if (tool !== 'select') return;
+  const gd = ev.target.closest('[data-guide]');
+  if (gd && !readOnly) { const [axis, i] = gd.dataset.guide.split(':'); editGuide(axis, +i); return; }
   const g = ev.target.closest('[data-id]');
   const it = g && byId(g.dataset.id);
-  if (it && it.type === 'text' && !it.locked && !readOnly) editText(it.text, text => change(() => { byId(it.id).text = text; }));
+  if (it && it.type === 'text' && !it.locked && !readOnly) editText(it.text, text => { if (byId(it.id)) change(() => { byId(it.id).text = text; }); else toast('Not done: the item is no longer there.'); });
 }
 
 // Guides: a drag from a ruler makes a guide; a guide dragged back onto its ruler goes away.
 // x guides (vertical lines) belong to the left ruler, y guides (horizontal lines) to the top ruler.
-function moveGuide(d, p) {
+function moveGuide(d, p, ev) {
   const q = snapPoint(p, new Set(), d.axis, false);
   d.pos = d.axis === 'x' ? q.x : q.y;
+  d.del = !!ev && onRuler(d, ev);
+  guideTip(ev, d.del ? 'Delete' : d.axis + ' ' + shown(d.pos) + ' ' + D.unit);
   renderGuides(); renderOverlay();
+}
+// A small tip next to the pointer with the guide value, or "Delete" over the ruler (as in Mini UI Designer).
+function guideTip(ev, text) {
+  const tip = $('#guide-tip');
+  if (!ev) { tip.hidden = true; return; }
+  tip.textContent = text; tip.hidden = false;
+  tip.style.left = (ev.clientX + GUIDE_TIP_OFFSET_PX) + 'px'; tip.style.top = (ev.clientY + GUIDE_TIP_OFFSET_PX) + 'px';
 }
 // True when the pointer is on the ruler of the guide's axis (left ruler for x, top ruler for y).
 function onRuler(d, ev) {
@@ -1285,10 +1437,11 @@ function guideOk(axis, pos, skip) {
 function addGuide(axis, pos) {
   if (!guideOk(axis, pos)) return;
   // New guides take the colors in turn, as in Mini UI Designer: guides near each other stay apart.
-  const n = D.guides.x.length + D.guides.y.length, names = Object.keys(GUIDE_COLORS);
-  change(() => { if (!V.guides) V.guides = true; D.guides[axis].push({ pos: rnd(pos), color: names[n % names.length] }); });
+  const color = nextGuideColor();
+  change(() => { if (!V.guides) V.guides = true; D.guides[axis].push({ pos: rnd(pos), color }); });
 }
 function endGuide(d, ev, cancel) {
+  guideTip(null);
   const off = !cancel && onRuler(d, ev);
   if (d.kind === 'newguide') {
     if (!cancel && !off && d.pos !== null) addGuide(d.axis, d.pos); else render();
@@ -1296,7 +1449,8 @@ function endGuide(d, ev, cancel) {
   }
   D = JSON.parse(d.before);   // the guide drag changed nothing yet: apply it now as one undo step
   if (cancel) { render(); return; }
-  if (off) { change(() => { D.guides[d.axis].splice(d.index, 1); }); toast('Guide deleted. Ctrl+Z restores it.'); return; }
+  lastGuidePress = d.pos === D.guides[d.axis][d.index].pos && !off ? { key: d.key, t: d.t } : null;
+  if (off) { change(() => { D.guides[d.axis].splice(d.index, 1); }); toastUndo('Guide deleted.'); return; }
   if (guideOk(d.axis, d.pos, d.index)) change(() => { D.guides[d.axis][d.index].pos = d.pos; }); else render();
 }
 // Esc or a pointer cancel stops a guide drag with no change.
@@ -1305,15 +1459,65 @@ function cancelGuideDrag() {
   endGuide(d, null, true);
   releaseHeld();
 }
+// Exact value of a guide (double-click on the guide).
+function editGuide(axis, i) {
+  const g = D.guides[axis][i], pos0 = g.pos;
+  const inp = h('input', { type: 'number', step: 'any', value: String(g.pos), 'aria-label': 'Guide position in ' + D.unit });
+  const ok = () => {
+    // Find the guide again by its position: a remote change can remove or move guides while the dialog is open.
+    const j = D.guides[axis].findIndex(o => o.pos === pos0);
+    if (j < 0) { closeDlg(); toast('Not done: the guide is no longer there.'); return; }
+    const v = Number(inp.value);
+    if (inp.value === '' || !guideOk(axis, v, j)) return;
+    closeDlg(); change(() => { D.guides[axis][j].pos = rnd(v); });
+  };
+  inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') ok(); });
+  openDlg((axis === 'x' ? 'Vertical' : 'Horizontal') + ' guide', h('label', { class: 'fld' }, 'Position (' + D.unit + ')', inp),
+    [h('button', { type: 'button', class: 'btn', onclick: closeDlg }, 'Cancel'), h('button', { type: 'button', class: 'btn primary', onclick: ok }, 'OK')]);
+  setTimeout(() => { inp.focus(); inp.select(); }, 0);
+}
+// Double-click on a ruler: the Guides panel, with the focus in the new-guide field of that axis.
+function rulerDbl(axis) {
+  setTab('guides');
+  const f = $('#pane-guides input[aria-label="New ' + (axis === 'x' ? 'vertical' : 'horizontal') + ' guide position"]');
+  if (f) f.focus();
+}
 function rulerDown(axis, ev) {
   if (ev.button !== 0 || readOnly || drag) return;
   ev.currentTarget.setPointerCapture(ev.pointerId);
   drag = { kind: 'newguide', axis, pos: null };
 }
 function rulerMove(ev) {
-  if (drag && drag.kind === 'newguide') moveGuide(drag, toDoc(ev));
+  if (drag && drag.kind === 'newguide') moveGuide(drag, toDoc(ev), ev);
 }
 function rulerUp(ev) { if (drag && drag.kind === 'newguide') onUp(ev); }
+
+// Selection frame: items whose box meets the frame are selected; Shift adds them to the selection.
+function moveMarquee(d, p, ev) {
+  const mq = $('#marquee');
+  // The frame comes from drawing points through the canvas matrix: it stays right when the canvas scrolls during the drag.
+  const m = art.getScreenCTM(), a = { x: m.a * d.start.x + m.e, y: m.d * d.start.y + m.f };
+  const x = Math.min(a.x, ev.clientX), y = Math.min(a.y, ev.clientY), w = Math.abs(ev.clientX - a.x), hh = Math.abs(ev.clientY - a.y);
+  d.big = d.big || Math.max(w, hh) >= MARQUEE_MIN_PX;
+  if (!d.big) return;
+  Object.assign(mq.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: hh + 'px' }); mq.hidden = false;
+  const box = { x: Math.min(d.start.x, p.x), y: Math.min(d.start.y, p.y), w: Math.abs(p.x - d.start.x), h: Math.abs(p.y - d.start.y) };
+  const hit = D.items.filter(it => !it.hidden && !it.locked).filter(it => {
+    const b = bboxOf(it);
+    return b.x <= box.x + box.w && b.x + b.w >= box.x && b.y <= box.y + box.h && b.y + b.h >= box.y;
+  }).map(it => it.id);
+  sel = [...new Set([...d.base, ...hit])];
+  renderOverlay();
+}
+// End of a selection frame. cancel (Esc): the selection from before the frame comes back.
+function endMarquee(d, ev, cancel) {
+  $('#marquee').hidden = true;
+  try { art.releasePointerCapture(d.pointerId); } catch (e) { /* no capture */ }
+  if (cancel) sel = d.base;
+  else if (!d.big && !d.base.length) sel = [];   // a click on the background clears the selection
+  render();
+  releaseHeld();
+}
 
 function startPan(ev) {
   ev.preventDefault();
@@ -1429,31 +1633,43 @@ function renderGuidesPane() {
   const pane = $('#pane-guides'); pane.replaceChildren();
   const show = h('input', { type: 'checkbox', checked: V.guides });
   show.addEventListener('change', () => setView(() => { V.guides = show.checked; }));
-  pane.append(h('label', { class: 'chk' }, show, 'Show guides'),
+  guideHl = null;   // the rows are built again: no row is under the pointer until it moves
+  const delAll = D.guides.x.length + D.guides.y.length ? h('button', { type: 'button', class: 'btn sm danger', 'aria-label': 'Delete all guides', disabled: readOnly,
+    onclick: () => { change(() => { D.guides = { x: [], y: [] }; }); toastUndo('All guides deleted.'); } }, 'Delete all') : null;
+  pane.append(h('div', { class: 'g-head' }, h('label', { class: 'chk' }, show, 'Show guides'), delAll),
     h('p', { class: 'hint', text: 'Drag from a ruler: new guide. Drag a guide onto its ruler: delete it. Positions in ' + D.unit + '.' }));
   const C = rnd(lim(COORD_MAX_PX));
   for (const [axis, title, word] of [['x', 'Vertical guides (x)', 'vertical'], ['y', 'Horizontal guides (y)', 'horizontal']]) {
     pane.append(h('div', { class: 'grp', text: title + ' · ' + D.guides[axis].length }));
+    const add = h('input', { type: 'number', step: 'any', placeholder: 'Position', 'aria-label': 'New ' + word + ' guide position', disabled: readOnly });
+    const doAdd = () => { if (add.value !== '') addGuide(axis, Number(add.value)); };
+    add.addEventListener('keydown', ev => { if (ev.key === 'Enter') doAdd(); });
+    pane.append(h('div', { class: 'g-add' }, add, h('button', { type: 'button', class: 'btn sm', disabled: readOnly, onclick: doAdd }, 'Add')));
+    if (!D.guides[axis].length) pane.append(h('div', { class: 'empty-state' }, h('b', { text: 'No ' + word + ' guides yet.' }), h('span', { class: 'hint', text: 'Add one above, or drag from the ' + (axis === 'x' ? 'left' : 'top') + ' ruler.' })));
     D.guides[axis].forEach((g, i) => {
       const pos = h('input', { type: 'number', step: 'any', value: String(g.pos), min: String(-C), max: String(C), 'aria-label': word + ' guide ' + (i + 1) + ' position', disabled: readOnly });
       pos.addEventListener('change', () => {
         const v = Number(pos.value);
         if (pos.value !== '' && guideOk(axis, v, i)) change(() => { D.guides[axis][i].pos = rnd(v); }); else pos.value = String(g.pos);
       });
+      // Arrow keys move the guide by one nudge step (Shift: a large step), as in Mini UI Designer.
+      pos.addEventListener('keydown', ev => {
+        if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
+        ev.preventDefault();
+        const v = rnd(g.pos + (ev.key === 'ArrowUp' ? 1 : -1) * fromPx(ev.shiftKey ? NUDGE_BIG_PX : NUDGE_PX));
+        if (guideOk(axis, v, i)) change(() => { D.guides[axis][i].pos = v; });
+      });
       const color = h('select', { class: 'sw-dot', 'aria-label': word + ' guide ' + (i + 1) + ' color', disabled: readOnly }, ...Object.keys(GUIDE_COLORS).map(c => h('option', { value: c, selected: c === g.color }, c)));
       color.style.setProperty('--gc', GUIDE_COLORS[g.color]);
       color.addEventListener('change', () => change(() => { D.guides[axis][i].color = color.value; }));
       const del = h('button', { type: 'button', class: 'btn sm danger icon-btn', 'aria-label': 'Delete ' + word + ' guide ' + (i + 1), title: 'Delete', disabled: readOnly,
         onclick: () => change(() => { D.guides[axis].splice(i, 1); }) }, '×');
-      pane.append(h('div', { class: 'g-row' }, pos, color, del));
+      const row = h('div', { class: 'g-row' }, pos, color, del);
+      row.style.setProperty('--gc', GUIDE_COLORS[g.color]);
+      row.addEventListener('pointerenter', () => { guideHl = axis + ':' + i; renderGuides(); row.classList.add('hl'); });
+      row.addEventListener('pointerleave', () => { guideHl = null; renderGuides(); row.classList.remove('hl'); });
+      pane.append(row);
     });
-    const add = h('input', { type: 'number', step: 'any', placeholder: 'Position', 'aria-label': 'New ' + word + ' guide position', disabled: readOnly });
-    const doAdd = () => {
-      const v = Number(add.value);
-      if (add.value !== '') addGuide(axis, v);
-    };
-    add.addEventListener('keydown', ev => { if (ev.key === 'Enter') doAdd(); });
-    pane.append(h('div', { class: 'g-add' }, add, h('button', { type: 'button', class: 'btn sm', disabled: readOnly, onclick: doAdd }, 'Add')));
   }
 }
 
@@ -1553,13 +1769,13 @@ function renderInspect() {
     if (!D.items.length && !readOnly) {
       pane.append(h('div', { class: 'grp', text: 'Start' }),
         h('p', { class: 'hint', text: 'Draw with the tools on the right, ask Claude for a first draft, or load the sample.' }),
-        h('button', { type: 'button', class: 'btn', onclick: () => change(() => { D = cleanDrawing(sampleDrawing()).drawing; sel = []; }) }, 'Load sample drawing'));
+        h('button', { type: 'button', class: 'btn primary', onclick: () => change(() => { D = cleanDrawing(sampleDrawing()).drawing; sel = []; }) }, 'Load sample drawing'));
     }
     return;
   }
   if (items.length > 1) {
     pane.append(h('div', { class: 'insp-name', text: items.length + ' items' }), geometryBlock(items),
-      h('div', { class: 'grp', text: 'Arrange' }), arrangeActs(),
+      h('div', { class: 'grp', text: 'Actions' }), arrangeActs(),
       h('div', { class: 'grp', text: 'Align' }), alignActs());
     return;
   }
@@ -1607,7 +1823,7 @@ function renderInspect() {
     h('div', { class: 'fgrid' },
       numField('Stroke width (' + D.unit + ')', it.sw, v => setProp(id, 'sw', v), { min: 0, max: rnd(lim(STROKE_MAX_PX)) }),
       numField('Opacity (0–1)', it.opacity, v => setProp(id, 'opacity', v), { min: 0, max: 1, step: '0.05' })));
-  pane.append(h('div', { class: 'grp', text: 'Arrange' }), arrangeActs());
+  pane.append(h('div', { class: 'grp', text: 'Actions' }), arrangeActs());
 }
 
 // X, Y, W and H of the box of the items, at the reference point (3 x 3 choice). The values are in the drawing unit.
@@ -1651,12 +1867,16 @@ function geometryBlock(items) {
   return wrap;
 }
 
+// Actions in labeled groups; Delete stands apart below a line (as in Mini UI Designer).
 function arrangeActs() {
   const b = (label, title, fn, danger) => h('button', { type: 'button', class: 'btn sm' + (danger ? ' danger' : ''), title, disabled: readOnly, onclick: fn }, label);
-  return h('div', { class: 'acts' },
-    b('Front', 'Bring to front (Ctrl+Shift+])', () => restack('front')), b('Forward', 'Bring forward (Ctrl+])', () => restack('up')),
-    b('Backward', 'Send backward (Ctrl+[)', () => restack('down')), b('Back', 'Send to back (Ctrl+Shift+[)', () => restack('back')),
-    b('Duplicate', 'Duplicate (Ctrl+D)', duplicate), b('Delete', 'Delete (Del)', removeSel, true));
+  return h('div', {},
+    h('div', { class: 'act-groups' },
+      h('span', { text: 'Order' }), h('div', { class: 'acts' },
+        b('Front', 'Bring to front (' + MOD + '+Shift+])', () => restack('front')), b('Forward', 'Bring forward (' + MOD + '+])', () => restack('up')),
+        b('Backward', 'Send backward (' + MOD + '+[)', () => restack('down')), b('Back', 'Send to back (' + MOD + '+Shift+[)', () => restack('back'))),
+      h('span', { text: 'Edit' }), h('div', { class: 'acts' }, b('Duplicate', 'Duplicate (' + MOD + '+D)', duplicate))),
+    h('div', { class: 'act-del' }, b('Delete', 'Delete (Del)', removeSel, true)));
 }
 function alignActs() {
   const b = (label, mode) => h('button', { type: 'button', class: 'btn sm', disabled: readOnly, onclick: () => align(mode) }, label);
@@ -1690,10 +1910,10 @@ function duplicate() {
   });
 }
 function removeSel() {
-  if (!sel.length) return;
+  if (!sel.length || readOnly) return;
   const n = sel.length;
   change(() => { const ids = new Set(sel); D.items = D.items.filter(it => !ids.has(it.id)); sel = []; });
-  toast(n + (n === 1 ? ' item' : ' items') + ' deleted. Ctrl+Z restores.');
+  toastUndo(n + (n === 1 ? ' item' : ' items') + ' deleted.');
 }
 function align(mode) {
   const items = selItems().filter(it => !it.locked);
@@ -1734,22 +1954,119 @@ function renderProblems() {
 
 function setTab(t) {
   tab = t;
-  for (const b of document.querySelectorAll('.tabs [role=tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === t));
+  for (const b of document.querySelectorAll('.tabs [role=tab]')) { b.setAttribute('aria-selected', String(b.dataset.tab === t)); b.tabIndex = b.dataset.tab === t ? 0 : -1; }
   $('#panel-title').textContent = { inspect: 'Inspect', layers: 'Layers', guides: 'Guides', problems: 'Problems' }[t];
   for (const n of ['inspect', 'layers', 'guides', 'problems']) $('#pane-' + n).hidden = t !== n;
   renderPanel();
 }
 
+// ================================================================ layout (as in Mini UI Designer)
+
+const LAYOUT_KEY = 'mini-graphics:layout';   // per viewer: bar widths and closed sections
+const BAR_DEFAULT_PX = { left: 320, right: 240 };
+const BAR_DEFAULT_NARROW_PX = { left: 300, right: 240 };   // windows below NARROW_WINDOW_PX; right: the tool names fit in 2 columns
+const NARROW_WINDOW_PX = 1440;            // also in the CSS: @media (max-width: 1439px) for the toolbar
+const BAR_STORE_MAX_PX = 4000;            // a stored width above this is bad data
+const SECTIONS = ['draw', 'swatches'];    // the data-sec keys of the right bar
+const BAR_MIN_PX = 200;
+const BAR_MAX_FRACTION = 0.5;   // of the window width
+const BAR_KEY_STEP_PX = 16;     // arrow keys on a splitter
+const WORK_MIN_PX = 320;        // the canvas area keeps at least this width
+const SPLIT_PX = 5;             // width of a splitter (CSS: .ed-main grid columns)
+const barDefault = side => (window.innerWidth < NARROW_WINDOW_PX ? BAR_DEFAULT_NARROW_PX : BAR_DEFAULT_PX)[side];
+const barWanted = { left: null, right: null };   // the width the user set (null: default); the shown width can be less
+
+function readLayout() {
+  let v = null;
+  try { v = JSON.parse(localStorage.getItem(LAYOUT_KEY) || 'null'); } catch (e) { v = null; }   // no storage or bad data: defaults
+  if (!v || typeof v !== 'object' || Array.isArray(v)) v = {};
+  const ok = w => typeof w === 'number' && Number.isFinite(w) && w >= BAR_MIN_PX && w <= BAR_STORE_MAX_PX ? w : null;
+  return { left: ok(v.left), right: ok(v.right), closed: Array.isArray(v.closed) ? v.closed.filter(k => SECTIONS.includes(k)) : [] };
+}
+function saveLayout(patch) {
+  const d = { ...readLayout(), ...patch };
+  try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(d)); } catch (e) { /* no storage: the layout is only a convenience */ }
+}
+function barMax(side) {
+  const other = side === 'left' ? 'right' : 'left';
+  const otherW = Number($('#split-' + other).getAttribute('aria-valuenow')) || barDefault(other);
+  const byWindow = Math.floor(window.innerWidth * BAR_MAX_FRACTION);
+  const byWork = window.innerWidth - otherW - WORK_MIN_PX - 2 * SPLIT_PX;
+  return Math.max(BAR_MIN_PX, Math.min(byWindow, byWork));
+}
+function setBar(side, w_px, save) {
+  barWanted[side] = w_px === null ? null : Math.round(w_px);
+  const want = w_px === null ? barDefault(side) : w_px;
+  const w = Math.min(barMax(side), Math.max(BAR_MIN_PX, Math.round(want)));
+  $('.ed-main').style.setProperty('--' + side + '-w', w + 'px');
+  const sp = $('#split-' + side);
+  sp.setAttribute('aria-valuemin', String(BAR_MIN_PX)); sp.setAttribute('aria-valuemax', String(barMax(side)));
+  sp.setAttribute('aria-valuenow', String(w)); sp.setAttribute('aria-valuetext', w + ' px');
+  if (save) saveLayout({ [side]: w_px === null ? null : w });
+  if (art) drawRulers();   // the canvas width and the rulers depend on it
+}
+function initLayout() {
+  const lay = readLayout();
+  setBar('left', lay.left, false);
+  setBar('right', lay.right, false);
+  for (const sec of document.querySelectorAll('.sec')) {
+    const t = sec.querySelector('.sec-t');
+    t.setAttribute('aria-expanded', String(!lay.closed.includes(sec.dataset.sec)));
+    t.addEventListener('click', () => {
+      const open = t.getAttribute('aria-expanded') !== 'true';
+      t.setAttribute('aria-expanded', String(open));
+      const closed = readLayout().closed.filter(k => k !== sec.dataset.sec);
+      if (!open) closed.push(sec.dataset.sec);
+      saveLayout({ closed });
+    });
+  }
+  for (const sp of document.querySelectorAll('.ed-split')) {
+    const side = sp.dataset.side;
+    const width = () => Number(sp.getAttribute('aria-valuenow')) || barDefault(side);
+    sp.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      sp.setPointerCapture(e.pointerId);
+      sp.classList.add('drag');
+      const r = $('.ed-main').getBoundingClientRect();
+      const move = ev => setBar(side, side === 'left' ? ev.clientX - r.left : r.right - ev.clientX, false);
+      const up = () => {
+        sp.classList.remove('drag');
+        sp.removeEventListener('pointermove', move); sp.removeEventListener('pointerup', up); sp.removeEventListener('pointercancel', up);
+        setBar(side, width(), true);
+      };
+      sp.addEventListener('pointermove', move); sp.addEventListener('pointerup', up); sp.addEventListener('pointercancel', up);
+    });
+    sp.addEventListener('dblclick', () => setBar(side, null, true));
+    sp.addEventListener('keydown', e => {
+      const dir = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;   // the arrow points where the splitter goes
+      if (dir) { e.preventDefault(); e.stopPropagation(); setBar(side, width() + (side === 'left' ? dir : -dir) * BAR_KEY_STEP_PX, true); }
+      else if (e.key === 'Home') { e.preventDefault(); e.stopPropagation(); setBar(side, null, true); }
+      else if (e.key === 'End') { e.preventDefault(); e.stopPropagation(); setBar(side, barMax(side), true); }
+    });
+  }
+  // On a window resize, show the width the user set again, as far as it fits.
+  window.addEventListener('resize', () => { for (const side of ['left', 'right']) setBar(side, barWanted[side], false); });
+}
+
 // ================================================================ dialogs
 
-let dlgKeyHandler = null;
-function openDlg(title, body, buttons) {
+let dlgOpener = null;   // the control that opened the dialog: it gets the focus back
+function openDlg(title, body, buttons, wide) {
+  dlgOpener = document.activeElement;
+  $('#dlg .dlg-box').classList.toggle('wide', !!wide);
   $('#dlg-title').textContent = title;
   $('#dlg-body').replaceChildren(body);
   $('#dlg-btns').replaceChildren(...buttons);
   $('#dlg').hidden = false;
+  $('#dlg .dlg-box').tabIndex = -1;
+  $('#dlg .dlg-box').focus();   // the focus goes into the dialog; a field in it can take it after this
 }
-function closeDlg() { $('#dlg').hidden = true; art.focus({ preventScroll: true }); }
+function closeDlg() {
+  $('#dlg').hidden = true;
+  const o = dlgOpener; dlgOpener = null;
+  (o && o.isConnected && o !== document.body ? o : art).focus({ preventScroll: true });
+}
 function editText(value, onOk) {
   const ta = h('textarea', { rows: '4', maxlength: String(TEXT_MAX_CHARS), 'aria-label': 'Text' }); ta.value = value;
   const ok = () => { const v = ta.value; if (!v) return; closeDlg(); onOk(v); };
@@ -1771,12 +2088,18 @@ function openExport() {
   [h('button', { type: 'button', class: 'btn', onclick: download }, 'Download'), h('button', { type: 'button', class: 'btn primary', onclick: copy }, 'Copy')]);
 }
 function openKeys() {
-  const rows = [['V R E Y N L P B T', 'Tools: select, rectangle, ellipse, triangle, polygon, line, path, pencil, text'], ['Shift+drag', 'Square, circle, 45° line, move on one axis, keep ratio'],
-    ['Space+drag, middle drag', 'Pan'], ['Ctrl+wheel, Ctrl + / −, Ctrl+0', 'Zoom, fit'], ['Arrows, Shift+arrows', 'Move a small step, a large step (1 px, 10 px as a round value in the drawing unit)'],
-    ['Del, Backspace', 'Delete the selection'], ['Ctrl+D', 'Duplicate'], ['Ctrl+A', 'Select all'], ['Ctrl+] [ (+Shift)', 'Forward, backward (front, back)'],
-    ['Ctrl+Z, Ctrl+Shift+Z', 'Undo, redo'], ['G', 'Show or hide the grid'], ['Enter, double-click', 'Finish a path; edit a text'], ['Esc', 'Cancel, clear the selection']];
-  openDlg('Keyboard shortcuts', h('div', { class: 'keys-grid' }, ...rows.flatMap(([k, t]) => [h('kbd', { text: k }), h('span', { text: t })])),
-    [h('button', { type: 'button', class: 'btn primary', onclick: closeDlg }, 'Close')]);
+  const M = MOD;
+  const groups = [
+    ['Tools', [['V R E Y N L P B T', 'Select, rectangle, ellipse, triangle, polygon, line, path, pencil, text'], ['Shift+drag', 'Square, circle, 45° line, keep the ratio'],
+      ['Enter, double-click', 'Finish a path; edit a text'], ['Esc', 'Cancel a drag, a path or a stroke']]],
+    ['Select', [['Click, Shift+click', 'Select, add to the selection'], ['Drag on the background', 'Select with a frame'], [M + '+A', 'Select all'], ['Esc', 'Clear the selection']]],
+    ['Edit', [['Del, Backspace', 'Delete the selection'], [M + '+D', 'Duplicate'], [M + '+] [ (+Shift)', 'Forward, backward (front, back)'], [M + '+Z, ' + M + '+Shift+Z', 'Undo, redo']]],
+    ['Move and size', [['Drag, Shift+drag', 'Move; move on one axis'], ['Arrows, Shift+arrows', 'Move a small step, a large step (1 px, 10 px as a round value in the drawing unit)']]],
+    ['View', [['Space+drag, middle drag', 'Pan'], [M + '+wheel, ' + M + ' + / −', 'Zoom'], [M + '+0', 'Zoom 100 %'], ['G', 'Show or hide the grid'],
+      ['Drag from a ruler', 'New guide; drag it back onto the ruler to delete it'], ['Double-click a ruler, a guide', 'Guides panel; exact value'], ['?', 'This list']]],
+  ];
+  openDlg('Keyboard shortcuts', h('div', { class: 'keys-grid' }, ...groups.flatMap(([g, rows]) => [h('h4', { text: g }), ...rows.flatMap(([k, t]) => [h('kbd', { text: k }), h('span', { text: t })])])),
+    [h('button', { type: 'button', class: 'btn primary', onclick: closeDlg }, 'Close')], true);
 }
 
 // ================================================================ keyboard
@@ -1785,10 +2108,11 @@ function onKey(ev) {
   if (!$('#dlg').hidden) { if (ev.key === 'Escape') closeDlg(); return; }
   if (ev.key === 'Escape' && drag && (drag.kind === 'guide' || drag.kind === 'newguide')) { cancelGuideDrag(); return; }
   if (ev.key === 'Escape' && drag && drag.kind === 'pencil') { cancelPencil(); return; }
+  if (ev.key === 'Escape' && drag && drag.kind === 'marquee') { const d = drag; drag = null; endMarquee(d, ev, true); return; }
   const t = ev.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
   const mod = ev.ctrlKey || ev.metaKey, k = ev.key;
-  if (k === ' ' && (t === document.body || t === art || t === scroll)) { spaceDown = true; ev.preventDefault(); return; }
+  if (k === ' ' && (t === document.body || t === art || t === scroll)) { spaceDown = true; document.body.classList.add('pan-ready'); ev.preventDefault(); return; }
   if (mod && (k === 'z' || k === 'Z')) { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); return; }
   if (mod && k === 'y') { ev.preventDefault(); redo(); return; }
   if (mod && k === 'd') { ev.preventDefault(); duplicate(); return; }
@@ -1797,7 +2121,7 @@ function onKey(ev) {
   if (mod && (k === '[' || k === '{')) { ev.preventDefault(); restack(ev.shiftKey ? 'back' : 'down'); return; }
   if (mod && (k === '=' || k === '+')) { ev.preventDefault(); zoomStep(1); return; }
   if (mod && k === '-') { ev.preventDefault(); zoomStep(-1); return; }
-  if (mod && k === '0') { ev.preventDefault(); zoomFit(); return; }
+  if (mod && k === '0') { ev.preventDefault(); setZoom(1); return; }   // as in Mini UI Designer: 100 %
   if (mod) return;
   if (draft) {
     if (k === 'Enter') { ev.preventDefault(); finishPath(false); return; }
@@ -1806,7 +2130,7 @@ function onKey(ev) {
   }
   if (k === 'Escape') { if (tool !== 'select') setTool('select'); else { sel = []; render(); } return; }
   if (k === 'Delete' || k === 'Backspace') { ev.preventDefault(); removeSel(); return; }
-  if (k === 'Enter' && sel.length === 1 && !readOnly) { const it = byId(sel[0]); if (it.type === 'text' && !it.locked) editText(it.text, v => change(() => { byId(it.id).text = v; })); return; }
+  if (k === 'Enter' && sel.length === 1 && !readOnly) { const it = byId(sel[0]); if (it.type === 'text' && !it.locked) editText(it.text, v => { if (byId(it.id)) change(() => { byId(it.id).text = v; }); else toast('Not done: the item is no longer there.'); }); return; }
   if (k.startsWith('Arrow') && sel.length) {
     ev.preventDefault();
     const s = fromPx(ev.shiftKey ? NUDGE_BIG_PX : NUDGE_PX);
@@ -1825,14 +2149,33 @@ function setView(fn) { fn(); if (!readOnly) scheduleSave(); render(); }
 // ================================================================ start
 
 function buildChrome() {
-  $('#ver').textContent = APP_VERSION;
+  $('#ver').textContent = 'v' + APP_VERSION;
   for (const b of document.querySelectorAll('.tabs [role=tab]')) { b.prepend(icon(b.dataset.tab)); b.addEventListener('click', () => setTab(b.dataset.tab)); }
+  // Tabs: one Tab stop; the arrow keys move between the tabs and select them (as in Mini UI Designer).
+  $('.tabs').addEventListener('keydown', ev => {
+    const tabs = [...document.querySelectorAll('.tabs [role=tab]')], i = tabs.indexOf(document.activeElement);
+    const step = ev.key === 'ArrowDown' || ev.key === 'ArrowRight' ? 1 : ev.key === 'ArrowUp' || ev.key === 'ArrowLeft' ? -1 : 0;
+    if (i < 0 || !step) return;
+    ev.preventDefault(); ev.stopPropagation();
+    const n = tabs[(i + step + tabs.length) % tabs.length]; setTab(n.dataset.tab); n.focus();
+  });
+  for (const b of document.querySelectorAll('.ed-tools [data-ico]')) b.prepend(icon(b.dataset.ico));
   $('#undo').append(icon('undo')); $('#redo').append(icon('redo'));
   $('#undo').addEventListener('click', undo); $('#redo').addEventListener('click', redo);
   for (const t of TOOLS) {
     $('#tools').append(h('button', { type: 'button', class: 'pick', 'data-tool': t.id, 'aria-pressed': 'false', title: t.label + ' (' + t.key + ')', onclick: () => setTool(t.id) },
       icon(t.id), h('span', { text: t.label }), h('kbd', { text: t.key })));
   }
+  // Tool picker: one Tab stop; arrow keys move in the grid of 2 columns (as the picker of Mini UI Designer).
+  $('#tools').addEventListener('keydown', ev => {
+    const picks = [...document.querySelectorAll('#tools .pick')], i = picks.indexOf(document.activeElement);
+    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: PICKER_COLS, ArrowUp: -PICKER_COLS }[ev.key];
+    if (i < 0 || !step) return;
+    ev.preventDefault(); ev.stopPropagation();
+    const n = picks[clamp(i + step, 0, picks.length - 1)];
+    for (const p of picks) p.tabIndex = p === n ? 0 : -1;
+    n.focus();
+  });
   for (const c of SWATCHES) {
     const b = h('button', { type: 'button', class: 'sw' + (c === 'none' ? ' none' : ''), title: c, 'aria-label': 'Color ' + c });
     if (c !== 'none') b.style.background = c;
@@ -1845,16 +2188,32 @@ function buildChrome() {
   }
   for (const b of document.querySelectorAll('[data-z]')) b.addEventListener('click', () => { const z = b.dataset.z; if (z === '+') zoomStep(1); else if (z === '-') zoomStep(-1); else if (z === 'fit') zoomFit(); else setZoom(1); });
   $('#grid-btn').addEventListener('click', () => setView(() => { V.grid = !V.grid; }));
-  for (const b of document.querySelectorAll('#snap [data-snap]')) b.addEventListener('click', () => setView(() => {
+  // Snap menu: one toolbar button opens the choices (the toolbar stays short in narrow windows).
+  const menu = $('#snap'), mb = $('#snap-btn');
+  // The toolbar clips its content, so the menu is fixed to the window, below the button.
+  const openMenu = open => {
+    if (open) { const b = mb.getBoundingClientRect(); menu.style.left = b.left + 'px'; menu.style.top = (b.bottom + MENU_GAP_PX) + 'px'; }
+    menu.hidden = !open; mb.setAttribute('aria-expanded', String(open));
+  };
+  // Close when the focus goes to a control outside (Tab). A click on a label text gives no focus target: keep it open.
+  menu.addEventListener('focusout', ev => { if (ev.relatedTarget && !ev.relatedTarget.closest('.menu-wrap')) openMenu(false); });
+  window.addEventListener('resize', () => openMenu(false));
+  document.addEventListener('scroll', () => { if (!menu.hidden) openMenu(false); }, true);
+  mb.addEventListener('click', () => { openMenu(menu.hidden); if (!menu.hidden) menu.querySelector('input').focus(); });
+  document.addEventListener('pointerdown', ev => { if (!menu.hidden && !ev.target.closest('.menu-wrap')) openMenu(false); });
+  menu.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.stopPropagation(); openMenu(false); mb.focus(); } });
+  for (const b of menu.querySelectorAll('[data-snap]')) b.addEventListener(b.tagName === 'INPUT' ? 'change' : 'click', () => setView(() => {
     const k = b.dataset.snap;
-    if (k === 'none') for (const n of Object.keys(V.snap)) V.snap[n] = false; else V.snap[k] = !V.snap[k];
+    if (k === 'none') for (const n of Object.keys(V.snap)) V.snap[n] = false; else V.snap[k] = b.checked;
   }));
   $('#grid-size').addEventListener('change', ev => { const v = Number(ev.target.value); if (inLim(v, GRID_MIN_PX, SIZE_MAX_PX, D.unit)) setView(() => { V.grid_px = rnd(v * upx()); }); else ev.target.value = String(gridStep()); });
   $('#export-open').addEventListener('click', openExport);
   $('#keys-open').addEventListener('click', openKeys);
   $('#dlg-x').addEventListener('click', closeDlg);
   document.addEventListener('keydown', onKey);
-  document.addEventListener('keyup', ev => { if (ev.key === ' ') spaceDown = false; });
+  const panOff = () => { spaceDown = false; document.body.classList.remove('pan-ready'); };
+  document.addEventListener('keyup', ev => { if (ev.key === ' ') panOff(); });
+  window.addEventListener('blur', panOff);
   $('#guides-btn').addEventListener('click', () => setView(() => { V.guides = !V.guides; }));
   for (const [id, axis] of [['#ruler-top', 'y'], ['#ruler-left', 'x']]) {
     const cv = $(id);
@@ -1862,7 +2221,21 @@ function buildChrome() {
     cv.addEventListener('pointermove', rulerMove);
     cv.addEventListener('pointerup', rulerUp);
     cv.addEventListener('pointercancel', () => { if (drag && drag.kind === 'newguide') cancelGuideDrag(); });
+    cv.addEventListener('dblclick', () => rulerDbl(axis === 'y' ? 'y' : 'x'));
   }
+  $('#dlg').addEventListener('pointerdown', ev => { if (ev.target === $('#dlg')) closeDlg(); });   // a click on the backdrop closes
+  // The dialog is modal: Tab and Shift+Tab stay inside it.
+  $('#dlg').addEventListener('keydown', ev => {
+    if (ev.key !== 'Tab') return;
+    const f = [...$('#dlg .dlg-box').querySelectorAll('button, input, select, textarea, [tabindex="0"]')].filter(e => !e.disabled);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1], a = document.activeElement;
+    if (ev.shiftKey && (a === first || !f.includes(a))) { ev.preventDefault(); last.focus(); }
+    else if (!ev.shiftKey && (a === last || !f.includes(a))) { ev.preventDefault(); first.focus(); }
+  });
+  initLayout();
+  setTab(tab);   // roving tabindex from the start
+  [...document.querySelectorAll('#tools .pick')].forEach((p, i) => { p.tabIndex = i ? -1 : 0; });
   scroll.addEventListener('scroll', drawRulers);
   // The ruler colors come from the theme: draw again when the system scheme or the viewer's data-theme changes.
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawRulers);

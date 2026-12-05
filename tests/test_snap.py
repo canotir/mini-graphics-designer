@@ -54,6 +54,7 @@ class Snap(PageTest):
 
     def test_none_switches_snapping_off(self):
         self.add(('a', 100, 100, 100, 50))
+        self.page.click('#snap-btn')   # the snap choices are in a menu
         self.page.click('#snap [data-snap=none]')
         self.assertEqual(self.js('V.snap'), {'page': False, 'objects': False, 'grid': False, 'guides': False})
         self.drag((150, 125), (447, 125))

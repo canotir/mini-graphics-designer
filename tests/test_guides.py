@@ -72,16 +72,16 @@ class Guides(PageTest):
         self.js("change(() => { D.guides.x.push({pos: 96, color: 'cyan'}); setUnit('in'); })")
         self.assertEqual(self.js('D.guides.x[0].pos'), 1)
         r = self.js("cleanDrawing({guides: {x: [{pos: 1}, {pos: 1}, {pos: 'a'}, {pos: 2, color: 'pink'}, {pos: 3, z: 1}], z: []}, items: []})")
-        self.assertEqual(r['drawing']['guides']['x'], [{'pos': 1, 'color': 'cyan'}])
+        self.assertEqual(r['drawing']['guides']['x'], [{'pos': 1, 'color': 'magenta'}])
         self.assertEqual(len(r['problems']), 5)
 
     def ruler_ink_at(self, x_doc):
-        """True when the top ruler has a tick (dark pixels) at drawing x, in its bottom row."""
+        """True when the top ruler has a tick at drawing x, in its bottom row (light theme)."""
         return self.js("""(() => {
           const cv = $('#ruler-top'), r = cv.getBoundingClientRect(), dpr = cv.width / r.width;
           const p = art.createSVGPoint(); p.x = %r; p.y = 0; const sx = p.matrixTransform(art.getScreenCTM()).x - r.left;
           const d = cv.getContext('2d').getImageData(Math.floor(sx * dpr) - 1, cv.height - 1, 3, 1).data;
-          return Math.min(d[0], d[4], d[8]) < 180; })()""" % x_doc)
+          return Math.min(d[0], d[4], d[8]) < 235; })()   // a tick: darker than the white ruler (minor ticks are light)""" % x_doc)
 
     def test_rulers_show_drawing_units(self):
         for x in (0, 10, 100):
@@ -118,10 +118,22 @@ class Guides(PageTest):
         self.drag((100, 300), (297, 300))
         self.assertEqual(self.js('D.guides.x[0].pos'), 297)
 
-    def test_click_on_item_under_guide_selects_item(self):
+    def test_guide_over_item_is_grabbed(self):
+        # As in Mini UI Designer: guides lie above the items, so a press on a guide moves the guide.
         self.js("change(() => { D.guides.x.push({pos: 125, color: 'cyan'}); D.items.push({id: 'a', type: 'rect', x: 100, y: 100, w: 50, h: 50, fill: '#000000', stroke: 'none', sw: 0, opacity: 1}); })")
-        self.click_at(125, 125)
+        self.drag((125, 125), (200, 125))
+        self.assertEqual((self.js('D.guides.x[0].pos'), self.js("byId('a').x")), (200, 100))
+        self.click_at(110, 125)   # beside the guide: the item
         self.assertEqual(self.js('sel'), ['a'])
+
+    def test_double_click_on_guide_opens_value_dialog(self):
+        self.js("change(() => { D.guides.y.push({pos: 300, color: 'cyan'}); })")
+        x, y = self.screen(500, 300)
+        self.page.mouse.dblclick(x, y)
+        self.assertTrue(self.page.locator('#dlg').is_visible())
+        f = self.page.locator('[aria-label="Guide position in px"]')
+        f.fill('321'); f.press('Enter')
+        self.assertEqual(self.js('D.guides.y[0].pos'), 321)
 
     def test_guide_limit(self):
         self.js("change(() => { for (let i = 0; i < 50; i++) D.guides.x.push({pos: i, color: 'cyan'}); })")
