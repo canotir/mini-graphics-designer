@@ -18,9 +18,11 @@ Approved by the owner on 2026-12-05.
   - M4c: rotation. A second click on the selection switches its handles from resize to rotate (as in CorelDRAW). The rotation center is a handle that the user drags; it is a view aid and is not saved. Items store the angle as `rot`.
   - M5: stack order by drag in Layers.
   - M6: outline and opacity: fill and stroke opacity; outline on the border, outside or inside (closed shapes); round or spiked (miter) corners.
+  - M6b: corner radius on triangles, polygons and paths (rectangles have it); round or spiked joins stay for radius 0; the outline follows the rounded shape in all three positions. Smooth paths (`smooth`, a centripetal Catmull-Rom curve through the points); pencil strokes are smooth by default.
   - M7: comments for Claude (as in the other mini-* pages).
   - M8: union, intersection, front minus back, back minus front, convex hull, close path (own implementation, no library).
-- **Out of scope:** the skill `/mini-graphics` (a later milestone), Claude changesets, several drawings, groups, Bézier curves, gradients, SVG import.
+  - M9: groups: nested groups, Ctrl+G and Ctrl+Shift+G, a Layers tree, double-click to go into a group; a group moves, resizes and turns as one unit.
+- **Out of scope:** the skill `/mini-graphics` (a later milestone), Claude changesets, several drawings, Bézier curves with editable handles, gradients, SVG import.
 
 ## Use
 
