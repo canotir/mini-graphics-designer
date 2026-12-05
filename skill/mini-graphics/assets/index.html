@@ -401,6 +401,9 @@ const SIDES_MIN = 3, SIDES_MAX = 64;      // sides of a regular polygon
 const DEFAULT_SIDES = 6;                  // sides of a new polygon
 const PREVIEW_STROKE_PX = 2;              // screen width of a path or pencil stroke in progress
 const PENCIL_TOL_PX = 1.5;                // pencil: screen distance that the simplified line may differ from the stroke
+const PENCIL_SMOOTH_TOL_PX = 3;           // pencil: a coarser tolerance for smooth strokes; the curve between the points follows the stroke
+const PENCIL_SMOOTH_ERR_PX = 2;           // pencil: the largest screen distance between a smooth curve and the stroke (in both directions), about PENCIL_TOL_PX
+const CURVE_SAMPLES = 16;                 // pencil: points on each curve segment for the distance check
 const PENCIL_TOL_STEPS = 30;              // pencil: bisection steps for the smallest tolerance that fits in POINTS_MAX
 const CLOSE_MIN_LEN_PX = 40;              // pencil: a stroke must be at least this long on the screen to close
 const TEXT_MAX_CHARS = 2000;
@@ -511,6 +514,11 @@ const ALIGNS = ['center', 'inside', 'outside'];   // outline position on closed 
 const JOINS = ['round', 'miter'];         // corners of the outline (the UI calls miter "spiked")
 const CORNER_TYPES = ['rect', 'triangle', 'polygon', 'path', 'text'];   // types with corners: ellipses and lines have no join
 const SEAM_PX = 0.5;                      // an outside outline goes this far under the fill (screen px; in the export, px at 100 %): no light seam on sloped edges
+const ROUND_TYPES = ['triangle', 'polygon', 'path'];   // types with the corner radius rx as a path (rect has rx as an SVG attribute)
+const CR_ALPHA = 0.5;                     // centripetal Catmull-Rom: no loops and no cusps in a smooth path (0 is uniform, 1 is chordal)
+const STRAIGHT_EPS_RAD = 1e-9;            // a corner angle this near to 0 or 180° gets no arc: a straight run, or a turn back keeps its tip
+const SMOOTH_FIT_STEPS = 16;              // resize of a smooth path: the most correction steps until the curve box is the target box
+const SMOOTH_FIT_REL = 1e-13;             // resize of a smooth path: the curve box may differ by this part of its largest number (near the 14 digits of rnd)
 const MITER_LIMIT = 4;                    // spiked corners sharper than about 29° get a flat end: a thin tip makes no long spike (the SVG default)
 const SWATCHES = ['none', '#000000', '#ffffff', '#1f2328', '#57606a', '#d8dde3',
   '#c62828', '#ef6c00', '#f9a825', '#2e7d32', '#0e7c86', '#1660e8', '#3730a3', '#8e24aa', '#d6198a', '#795548', '#4f8cf7', '#a5d6a7'];
@@ -693,8 +701,8 @@ function cleanView(raw, problems) {
 
 const ITEM_KEYS = {
   common: ['id', 'type', 'name', 'hidden', 'locked', 'fill', 'stroke', 'sw', 'opacity', 'fill_op', 'stroke_op', 'align', 'join', 'rot'],
-  rect: ['x', 'y', 'w', 'h', 'rx'], ellipse: ['x', 'y', 'w', 'h'], triangle: ['x', 'y', 'w', 'h'], polygon: ['x', 'y', 'w', 'h', 'n'], line: ['x1', 'y1', 'x2', 'y2'],
-  path: ['pts', 'closed'], text: ['x', 'y', 'text', 'size', 'font', 'weight', 'anchor'],
+  rect: ['x', 'y', 'w', 'h', 'rx'], ellipse: ['x', 'y', 'w', 'h'], triangle: ['x', 'y', 'w', 'h', 'rx'], polygon: ['x', 'y', 'w', 'h', 'n', 'rx'], line: ['x1', 'y1', 'x2', 'y2'],
+  path: ['pts', 'closed', 'smooth', 'rx'], text: ['x', 'y', 'text', 'size', 'font', 'weight', 'anchor'],
 };
 
 function cleanItem(it, i, seen, problems, unit) {
@@ -712,7 +720,6 @@ function cleanItem(it, i, seen, problems, unit) {
     case 'rect': case 'ellipse': case 'triangle': case 'polygon':
       if (!need(['x', 'y'], -C, C) || !need(['w', 'h'], 0, C)) return bad('x, y, w, h must be numbers (w, h 0 or more).');
       if (it.type === 'polygon') o.n = pickVal(it.n, Number.isInteger(it.n) && it.n >= SIDES_MIN && it.n <= SIDES_MAX, it.n, DEFAULT_SIDES, 'n', where, problems);
-      if (it.type === 'rect' && it.rx !== undefined) { if (isNum(it.rx, 0, C)) o.rx = rnd(it.rx); else problems.push(where + ': rx left out.'); }
       break;
     case 'line':
       if (!need(['x1', 'y1', 'x2', 'y2'], -C, C)) return bad('x1, y1, x2, y2 must be numbers.');
@@ -723,6 +730,8 @@ function cleanItem(it, i, seen, problems, unit) {
       o.pts = it.pts.map(p => [rnd(p[0]), rnd(p[1])]);
       if (it.closed !== undefined && typeof it.closed !== 'boolean') problems.push(where + ': closed must be true or false.');
       o.closed = it.closed === true;
+      if (it.smooth === true) o.smooth = true;   // false is left out
+      else if (it.smooth !== undefined && it.smooth !== false) problems.push(where + ': smooth must be true or false.');
       break;
     case 'text':
       if (!need(['x', 'y'], -C, C)) return bad('x, y must be numbers.');
@@ -734,6 +743,7 @@ function cleanItem(it, i, seen, problems, unit) {
       o.anchor = pickVal(it.anchor, ['start', 'middle', 'end'].includes(it.anchor), it.anchor, 'start', 'anchor', where, problems);
       break;
   }
+  if ((it.type === 'rect' || ROUND_TYPES.includes(it.type)) && it.rx !== undefined) { if (isNum(it.rx, 0, C)) o.rx = rnd(it.rx); else problems.push(where + ': rx left out.'); }
   const def = defaultsFor(it.type, unit);
   if (typeof it.name === 'string' && it.name.length <= NAME_MAX_CHARS) { if (it.name) o.name = it.name; } else if (it.name !== undefined) problems.push(where + ': name left out.');
   for (const k of ['hidden', 'locked']) {
@@ -863,7 +873,7 @@ function bboxOf(it) {
   switch (it.type) {
     case 'rect': case 'ellipse': case 'triangle': case 'polygon': return { x: it.x, y: it.y, w: it.w, h: it.h };
     case 'line': return boxOfPts([[it.x1, it.y1], [it.x2, it.y2]]);
-    case 'path': return boxOfPts(it.pts);
+    case 'path': return { ...pathCache(it).box };   // a smooth curve can go out of the box of its points
     case 'text': {
       const el = shapeEls.get(it.id);
       try { if (el) { const b = el.getBBox(); return { x: b.x, y: b.y, w: b.width, h: b.height }; } } catch (e) { /* not rendered */ }
@@ -945,7 +955,24 @@ function scaleItem(it, orig, ob, nb) {
       break;
     }
     case 'line': it.x1 = fx(orig.x1); it.y1 = fy(orig.y1); it.x2 = fx(orig.x2); it.y2 = fy(orig.y2); break;
-    case 'path': it.pts = orig.pts.map(([x, y]) => [fx(x), fy(y)]); break;
+    case 'path':
+      it.pts = orig.pts.map(([x, y]) => [fx(x), fy(y)]);
+      if (it.smooth) fitCurveBox(it, bboxOf(orig), fx, fy);
+      break;
+  }
+}
+// The spline of a smooth path depends on the distances between its points: after a scale with a different factor on
+// x and y, its curve box is not the scaled box. Correct the scale and offset of the points a few times, until the
+// curve box is the scaled curve box b0 of the original (the target of the resize).
+function fitCurveBox(it, b0, fx, fy) {
+  const xa = fx(b0.x), xb = fx(b0.x + b0.w), ya = fy(b0.y), yb = fy(b0.y + b0.h);
+  const t = { x: Math.min(xa, xb), y: Math.min(ya, yb), w: Math.abs(xb - xa), h: Math.abs(yb - ya) };
+  const tol = SMOOTH_FIT_REL * Math.max(Math.abs(t.x), Math.abs(t.y), Math.abs(t.x + t.w), Math.abs(t.y + t.h), Number.MIN_VALUE);
+  for (let i = 0; i < SMOOTH_FIT_STEPS; i++) {
+    const b = bboxOf(it);
+    if (Math.abs(b.x - t.x) <= tol && Math.abs(b.y - t.y) <= tol && Math.abs(b.w - t.w) <= tol && Math.abs(b.h - t.h) <= tol) return;
+    const sx = b.w ? t.w / b.w : 1, sy = b.h ? t.h / b.h : 1;
+    it.pts = it.pts.map(([x, y]) => [rnd(t.x + (x - b.x) * sx), rnd(t.y + (y - b.y) * sy)]);
   }
 }
 
@@ -963,6 +990,130 @@ function shapePoints(it) {
   return pts;
 }
 
+// Removes a point that is the same as the point before it (and, closed, the last point if it is the first one):
+// a corner needs two edges with a length.
+function dedupPts(pts, closed) {
+  const q = pts.filter((p, i) => !i || p[0] !== pts[i - 1][0] || p[1] !== pts[i - 1][1]);
+  if (closed && q.length > 1 && q[0][0] === q[q.length - 1][0] && q[0][1] === q[q.length - 1][1]) q.pop();
+  return q;
+}
+const ptD = p => rnd(p[0]) + ' ' + rnd(p[1]);
+
+// Round corners with the radius r. At each corner the edges are cut back by t = r / tan(θ / 2) (θ: the inner angle),
+// and a circular arc joins the two cut points. t is at most half of the shorter edge: then the arc has a smaller radius.
+// An open path keeps its end points. Returns [{ a, b, r, sweep } or { p }] for each point, a: the cut point on the edge
+// before, b: the cut point on the edge after.
+// dr: the corners of a shape that is dr smaller on all sides (the hole of an outside outline). The arcs keep their centers:
+// a convex corner gets the radius r - dr (at least 0), a concave corner r + dr.
+function roundCorners(pts, r, closed, dr = 0) {
+  const n = pts.length;
+  let area = 0;
+  if (dr) pts.forEach((p, i) => { const q = pts[(i + 1) % n]; area += p[0] * q[1] - q[0] * p[1]; });
+  return pts.map((p, i) => {
+    if (!closed && (i === 0 || i === n - 1)) return { p };
+    const a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n];
+    const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+    const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+    const th = Math.acos(clamp(ua[0] * ub[0] + ua[1] * ub[1], -1, 1));
+    if (th < STRAIGHT_EPS_RAD || th > Math.PI - STRAIGHT_EPS_RAD) return { p };
+    // y goes down on the screen: a positive cross product is a turn clockwise on the screen, the SVG sweep flag 1.
+    const cross = (p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0]), sweep = cross > 0 ? 1 : 0;
+    const rr = !dr ? r : cross * area > 0 ? Math.max(r - dr, 0) : r + dr;   // a convex corner turns as the shape goes round
+    if (!rr) return { p };
+    const tn = Math.tan(th / 2), t = Math.min(rr / tn, la / 2, lb / 2);
+    return { a: [p[0] + ua[0] * t, p[1] + ua[1] * t], b: [p[0] + ub[0] * t, p[1] + ub[1] * t], r: t * tn, sweep };
+  });
+}
+function roundD(pts, r, closed, dr = 0) {
+  const q = dedupPts(pts, closed);
+  if (q.length < (closed ? 3 : 2)) return 'M' + q.map(ptD).join('L') + (closed ? 'z' : '');
+  const cs = roundCorners(q, r, closed, dr);
+  let d = '', last = null;
+  const to = (cmd, p) => { const t = ptD(p); if (t !== last) d += cmd + t; last = t; };   // no line of length 0
+  const corner = c => { if (c.p) { to('L', c.p); return; } to('L', c.a); d += 'A' + rnd(c.r) + ' ' + rnd(c.r) + ' 0 0 ' + c.sweep + ' '; last = null; to('', c.b); };
+  const first = cs[0];
+  d = 'M' + ptD(first.p || first.b); last = ptD(first.p || first.b);
+  for (let i = 1; i < cs.length; i++) corner(cs[i]);
+  if (closed) { if (!first.p) corner(first); d += 'z'; }
+  return d;
+}
+
+// A smooth curve through the points: a centripetal Catmull-Rom spline (CR_ALPHA), as cubic Bézier segments
+// [p0, c1, c2, p3]. An open curve gets a mirror point before its start and after its end.
+function smoothSegs(pts, closed) {
+  const q = dedupPts(pts, closed), n = q.length;
+  if (n < 2) return [];
+  const at = i => {
+    if (closed) return q[(i + n) % n];
+    if (i < 0) return [2 * q[0][0] - q[1][0], 2 * q[0][1] - q[1][1]];
+    if (i >= n) return [2 * q[n - 1][0] - q[n - 2][0], 2 * q[n - 1][1] - q[n - 2][1]];
+    return q[i];
+  };
+  const segs = [];
+  for (let i = 0; i < (closed ? n : n - 1); i++) {
+    const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+    const d = (u, v) => Math.pow(Math.hypot(v[0] - u[0], v[1] - u[1]), CR_ALPHA);
+    const d1 = d(p0, p1), d2 = d(p1, p2), d3 = d(p2, p3);
+    // The Bézier control points of the Catmull-Rom segment p1 to p2 with the knot distances d1, d2, d3.
+    const c1 = d1 ? [0, 1].map(k => (d1 * d1 * p2[k] - d2 * d2 * p0[k] + (2 * d1 * d1 + 3 * d1 * d2 + d2 * d2) * p1[k]) / (3 * d1 * (d1 + d2))) : p1;
+    const c2 = d3 ? [0, 1].map(k => (d3 * d3 * p1[k] - d2 * d2 * p3[k] + (2 * d3 * d3 + 3 * d3 * d2 + d2 * d2) * p2[k]) / (3 * d3 * (d3 + d2))) : p2;
+    segs.push([p1, c1, c2, p2]);
+  }
+  return segs;
+}
+function smoothD(pts, closed) { return segsD(smoothSegs(pts, closed), pts, closed); }
+function segsD(segs, pts, closed) {
+  if (!segs.length) return 'M' + ptD(pts[0]);
+  return 'M' + ptD(segs[0][0]) + segs.map(([, c1, c2, p]) => 'C' + ptD(c1) + ' ' + ptD(c2) + ' ' + ptD(p)).join('') + (closed ? 'z' : '');
+}
+const bezPt = ([p0, c1, c2, p3], t, k) => { const u = 1 - t; return u * u * u * p0[k] + 3 * u * u * t * c1[k] + 3 * u * t * t * c2[k] + t * t * t * p3[k]; };
+// The box of Bézier segments: the end points and the extrema (the roots of the derivative on each axis).
+function boxOfSegs(segs) {
+  const pts = [];
+  for (const s of segs) {
+    pts.push(s[0], s[3]);
+    const ts = [];
+    for (const k of [0, 1]) {
+      // B'(t) / 3 = a t² + b t + c
+      const a = -s[0][k] + 3 * s[1][k] - 3 * s[2][k] + s[3][k], b = 2 * (s[0][k] - 2 * s[1][k] + s[2][k]), c = s[1][k] - s[0][k];
+      if (Math.abs(a) < Number.EPSILON) { if (b) ts.push(-c / b); }
+      else { const dsc = b * b - 4 * a * c; if (dsc >= 0) { const r = Math.sqrt(dsc); ts.push((-b + r) / (2 * a), (-b - r) / (2 * a)); } }
+    }
+    for (const t of ts) if (t > 0 && t < 1) pts.push([bezPt(s, t, 0), bezPt(s, t, 1)]);
+  }
+  return boxOfPts(pts);
+}
+// Path data of a triangle, polygon or path with round corners or a smooth curve. null: straight corners, the shape
+// stays a polygon or polyline element (so the export of old drawings keeps its text). A smooth path ignores rx.
+// pts and dr: other corner points, and the corners of a shape dr smaller (for the hole of an outside outline).
+function curveD(it, pts, dr = 0) {
+  if (!ROUND_TYPES.includes(it.type)) return null;
+  const closed = it.type !== 'path' || it.closed;
+  if (!pts && it.type === 'path') return pathCache(it).d;
+  pts = pts || shapePoints(it);
+  if (it.type === 'path' && it.smooth) return smoothD(pts, closed);
+  if (it.rx > 0 && pts.length > 2) return roundD(pts, it.rx, closed, dr);
+  return null;
+}
+// The curve data of a path: { d, segs, box }, kept for each pts array. All edits make a new pts array (move, scale,
+// turn, unit change, undo); the key also has the fields of the curve and the number and the ends of the points.
+const pathCaches = new WeakMap();
+function pathCache(it) {
+  const p = it.pts, l = p[p.length - 1];
+  const key = [it.closed, !!it.smooth, it.rx || 0, p.length, p[0][0], p[0][1], l[0], l[1]].join(' ');
+  let c = pathCaches.get(p);
+  if (c && c.key === key) return c;
+  c = { key, d: null, segs: null, box: null };
+  if (it.smooth) { c.segs = smoothSegs(p, it.closed); c.box = boxOfSegs(c.segs); c.d = segsD(c.segs, p, it.closed); }
+  else { c.box = boxOfPts(p); if (it.rx > 0 && p.length > 2) c.d = roundD(p, it.rx, it.closed); }
+  pathCaches.set(p, c);
+  return c;
+}
+
+// The corner radius of a rect: circular corners, at most half the shorter side (as the other types). SVG takes ry = rx
+// when ry is not there, so the export writes only rx; a rect with rx up to half the shorter side keeps its old text.
+const rectR = it => rnd(Math.min(it.rx || 0, it.w / 2, it.h / 2));
+
 // The stroke-linejoin attributes of an item. They come before stroke-linecap: the export of old drawings keeps its text.
 function joinAttrs(it) {
   if (!CORNER_TYPES.includes(it.type)) return {};
@@ -975,11 +1126,19 @@ function geomEl(it) {
   const j = joinAttrs(it);
   let e;
   switch (it.type) {
-    case 'rect': e = svgEl('rect', { x: it.x, y: it.y, width: it.w, height: it.h, rx: it.rx || null, ...j }); break;
+    case 'rect': e = svgEl('rect', { x: it.x, y: it.y, width: it.w, height: it.h, rx: rectR(it) || null, ...j }); break;
     case 'ellipse': e = svgEl('ellipse', { cx: rnd(it.x + it.w / 2), cy: rnd(it.y + it.h / 2), rx: rnd(it.w / 2), ry: rnd(it.h / 2) }); break;
-    case 'triangle': case 'polygon': e = svgEl('polygon', { points: shapePoints(it).map(p => p.join(',')).join(' '), ...j }); break;
+    case 'triangle': case 'polygon': {
+      const d = curveD(it);
+      e = d ? svgEl('path', { d, ...j }) : svgEl('polygon', { points: shapePoints(it).map(p => p.join(',')).join(' '), ...j });
+      break;
+    }
     case 'line': e = svgEl('line', { x1: it.x1, y1: it.y1, x2: it.x2, y2: it.y2, 'stroke-linecap': 'round' }); break;
-    case 'path': e = svgEl(it.closed ? 'polygon' : 'polyline', { points: it.pts.map(p => p.join(',')).join(' '), ...j, 'stroke-linecap': 'round' }); break;
+    case 'path': {
+      const d = curveD(it);
+      e = d ? svgEl('path', { d, ...j, 'stroke-linecap': 'round' }) : svgEl(it.closed ? 'polygon' : 'polyline', { points: it.pts.map(p => p.join(',')).join(' '), ...j, 'stroke-linecap': 'round' });
+      break;
+    }
     case 'text': {
       e = svgEl('text', { x: it.x, y: it.y, 'font-size': it.size, 'font-family': FONTS[it.font], 'font-weight': it.weight === 'bold' ? 'bold' : null, 'text-anchor': it.anchor === 'start' ? null : it.anchor, ...j });
       const lines = it.text.split('\n');
@@ -1015,8 +1174,8 @@ function holeD(it, e) {
   const n = v => rnd(Math.max(0, v));
   if (it.type === 'rect') {
     const x = rnd(it.x + e), y = rnd(it.y + e), w = n(it.w - 2 * e), h = n(it.h - 2 * e);
-    const rx = n(Math.min(it.rx || 0, it.w / 2) - e), ry = n(Math.min(it.rx || 0, it.h / 2) - e);   // as SVG: ry is rx, each one at most half the side
-    if (!rx || !ry) return 'M' + x + ' ' + y + 'h' + w + 'v' + h + 'h' + -w + 'z';
+    const rx = n(rectR(it) - e), ry = rx;
+    if (!rx) return 'M' + x + ' ' + y + 'h' + w + 'v' + h + 'h' + -w + 'z';
     const a = (dx, dy) => 'a' + rx + ' ' + ry + ' 0 0 1 ' + dx + ' ' + dy;
     return 'M' + rnd(x + rx) + ' ' + y + 'h' + rnd(w - 2 * rx) + a(rx, ry) + 'v' + rnd(h - 2 * ry) + a(-rx, ry) + 'h' + rnd(2 * rx - w) + a(-rx, -ry) + 'v' + rnd(2 * ry - h) + a(rx, -ry) + 'z';
   }
@@ -1025,8 +1184,10 @@ function holeD(it, e) {
     const a = dx => 'a' + rx + ' ' + ry + ' 0 1 0 ' + dx + ' 0';
     return 'M' + rnd(cx - rx) + ' ' + cy + a(rnd(2 * rx)) + a(rnd(-2 * rx)) + 'z';
   }
+  // Round corners: the arcs of the smaller shape have the same centers (radius e smaller at a convex corner, e larger at a concave one).
+  // A smooth path: the curve through the moved points. e is a hairline, so the small difference to a true offset curve does not show.
   const pts = insetPts(it.type === 'path' ? it.pts : shapePoints(it), e);
-  return 'M' + pts.map(p => p.join(' ')).join('L') + 'z';
+  return curveD(it, pts, e) || 'M' + pts.map(p => p.join(' ')).join('L') + 'z';
 }
 
 // Builds the SVG element of one item. The outline on the center line is one element (the SVG stroke).
@@ -2344,8 +2505,10 @@ function makeShape(type, x0, y0, x1, y1) {
 
 // Ramer-Douglas-Peucker: keeps the points that are more than tol from the segment between kept points.
 // The distance is to the segment, not to the infinite line: a stroke that turns back keeps its turn point.
-function simplify(pts, tol) {
-  if (pts.length < 3) return pts.slice();
+function simplify(pts, tol) { return simplifyIdx(pts, tol).map(i => pts[i]); }
+// The same, but returns the indices of the kept points (the pencil measures the distance of each part of the stroke to its curve).
+function simplifyIdx(pts, tol) {
+  if (pts.length < 3) return pts.map((_, i) => i);
   const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
   const stack = [[0, pts.length - 1]];
   while (stack.length) {
@@ -2360,7 +2523,35 @@ function simplify(pts, tol) {
     }
     if (far >= 0) { keep[far] = 1; stack.push([a, far], [far, b]); }
   }
-  return pts.filter((_, i) => keep[i]);
+  return [...keep.keys()].filter(i => keep[i]);
+}
+// The distance of the point (px, py) to the polyline line[a] ... line[b].
+function distToLine(px, py, line, a, b) {
+  let best = Infinity;
+  for (let k = a + 1; k <= b; k++) {
+    const [ax, ay] = line[k - 1], dx = line[k][0] - ax, dy = line[k][1] - ay, l2 = dx * dx + dy * dy;
+    const t = l2 ? clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0, 1) : 0;
+    best = Math.min(best, Math.hypot(px - ax - t * dx, py - ay - t * dy));
+  }
+  return a === b ? Math.hypot(px - line[a][0], py - line[a][1]) : best;
+}
+// The largest distance between the stroke raw and a smooth curve through its kept points idx, in both directions:
+// stroke to curve (a detail that the curve cuts off) and curve to stroke (a bulge of the curve at a sharp turn).
+// Each part of the stroke between two kept points is compared with its own curve segment (a polyline of CURVE_SAMPLES
+// pieces), so the check stays fast for long strokes.
+function curveErr(raw, idx, closed) {
+  const pts = idx.map(i => raw[i]);
+  if (closed) pts.pop();
+  const segs = smoothSegs(pts, closed);
+  if (segs.length !== idx.length - 1) return Infinity;   // points that are the same: no fair comparison, keep the corners
+  let worst = 0;
+  segs.forEach((s, j) => {
+    const line = [];
+    for (let k = 0; k <= CURVE_SAMPLES; k++) line.push([bezPt(s, k / CURVE_SAMPLES, 0), bezPt(s, k / CURVE_SAMPLES, 1)]);
+    for (let i = idx[j]; i <= idx[j + 1]; i++) worst = Math.max(worst, distToLine(raw[i][0], raw[i][1], line, 0, CURVE_SAMPLES));
+    for (const [x, y] of line) worst = Math.max(worst, distToLine(x, y, raw, idx[j], idx[j + 1]));
+  });
+  return worst;
 }
 // Esc or a pointer cancel during a move, resize, turn or center drag: everything goes back to the start.
 function cancelEditDrag() {
@@ -2377,24 +2568,39 @@ function cancelPencil() {
   if (d.line) d.line.remove();
   releaseHeld();
 }
+// The pencil makes a smooth path. It tries the coarse tolerance, then the fine one; a stroke whose curve stays too far
+// from it (sharp corners) becomes a path with corners, as before.
 function finishPencil(raw) {
-  let tol = PENCIL_TOL_PX / spu(), pts = simplify(raw, tol);
-  if (pts.length > POINTS_MAX) {
-    // Too many points: find the smallest tolerance that fits (bisection), so that the stroke keeps as much form as it can.
-    let lo = tol, hi = tol;
-    while (simplify(raw, hi).length > POINTS_MAX) { lo = hi; hi *= 2; }
-    for (let i = 0; i < PENCIL_TOL_STEPS; i++) { const mid = (lo + hi) / 2; if (simplify(raw, mid).length > POINTS_MAX) lo = mid; else hi = mid; }
-    pts = simplify(raw, hi);
-    toast('The stroke had too many points: it has fewer details now.');
-  }
-  const f = pts[0], l = pts[pts.length - 1];
+  const fits = new Map();   // tolerance -> result: a step does not simplify the stroke two times
+  const fit = tol => fits.get(tol) || fits.set(tol, fitNew(tol)).get(tol);
+  const fitNew = tol => {
+    let idx = simplifyIdx(raw, tol), cut = false;
+    if (idx.length > POINTS_MAX) {
+      // Too many points: find the smallest tolerance that fits (bisection), so that the stroke keeps as much form as it can.
+      let lo = tol, hi = tol;
+      while (simplifyIdx(raw, hi).length > POINTS_MAX) { lo = hi; hi *= 2; }
+      for (let i = 0; i < PENCIL_TOL_STEPS; i++) { const mid = (lo + hi) / 2; if (simplifyIdx(raw, mid).length > POINTS_MAX) lo = mid; else hi = mid; }
+      idx = simplifyIdx(raw, hi); cut = true;
+    }
+    return { idx, cut };
+  };
   let len = 0;
   for (let i = 1; i < raw.length; i++) len += Math.hypot(raw[i][0] - raw[i - 1][0], raw[i][1] - raw[i - 1][1]);
   // A closed path needs 3 corners after the end point goes, and a stroke long enough to be a shape.
-  const closed = pts.length >= 4 && len * spu() >= CLOSE_MIN_LEN_PX && Math.hypot(f[0] - l[0], f[1] - l[1]) * spu() <= CLOSE_DIST_PX;
+  const isRing = idx => { const f = raw[idx[0]], l = raw[idx[idx.length - 1]]; return idx.length >= 4 && len * spu() >= CLOSE_MIN_LEN_PX && Math.hypot(f[0] - l[0], f[1] - l[1]) * spu() <= CLOSE_DIST_PX; };
+  let pick = null, failed = null;
+  for (const [tolPx, smooth] of [[PENCIL_SMOOTH_TOL_PX, true], [PENCIL_TOL_PX, true], [PENCIL_TOL_PX, false]]) {
+    const r = fit(tolPx / spu()), closed = isRing(r.idx), same = failed && failed.join() === r.idx.join();
+    if (!smooth) { pick = { ...r, closed, smooth }; break; }
+    if (same) continue;   // the same points as a smooth step that failed: the same curve fails again
+    if (curveErr(raw, r.idx, closed) * spu() <= PENCIL_SMOOTH_ERR_PX) { pick = { ...r, closed, smooth }; break; }
+    failed = r.idx;
+  }
+  const { closed, smooth } = pick, pts = pick.idx.map(i => raw[i]);
+  if (pick.cut) toast('The stroke had too many points: it has fewer details now.');
   if (closed) pts.pop();
   if (pts.length < 2 || Math.max(bboxOf({ type: 'path', pts }).w, bboxOf({ type: 'path', pts }).h) * spu() < CLICK_SIZE_PX) { render(); return; }
-  const it = { id: newId('path'), type: 'path', pts, closed, ...defaultsFor('path'), opacity: 1 };
+  const it = { id: newId('path'), type: 'path', pts, closed, ...(smooth ? { smooth } : {}), ...defaultsFor('path'), opacity: 1 };
   if (closed) it.fill = SHAPE_FILL;   // as a closed path of the Path tool
   change(() => { D.items.push(it); sel = [it.id]; });
 }
@@ -2638,7 +2844,12 @@ function renderInspect() {
   const g = h('div', { class: 'fgrid' });
   const C = rnd(lim(COORD_MAX_PX));
   const nf = (k, label, min = -C) => g.append(numField(label, it[k], v => setProp(id, k, v), { min, max: C }));
-  if (it.type === 'rect') nf('rx', 'Corner radius', 0);
+  // The corner radius changes the shape; Round and Spiked (Corners) change only the joins of the outline. A smooth path has no corners.
+  if ((it.type === 'rect' || ROUND_TYPES.includes(it.type)) && !it.smooth) {
+    const fr = numField('Corner radius', it.rx || 0, v => setOpt(id, 'rx', v, 0), { min: 0, max: C });   // 0 is left out
+    g.append(fr);
+    fr.title = 'The radius of the corners of the shape (' + D.unit + '). The outline follows it in each outline position.';
+  }
   if (it.type !== 'line' && it.type !== 'path') {   // lines and paths keep their turn in the points
     const fr = numField('Rotation (°)', uiDeg(it.rot || 0), v => change(() => { const x = byId(id), a = normDeg(-v); if (a) x.rot = a; else delete x.rot; }), { min: -FULL_TURN_DEG, max: FULL_TURN_DEG });
     fr.title = 'Counter-clockwise, around the ' + (it.type === 'text' ? 'anchor point' : 'center of the box') + '.';
@@ -2650,7 +2861,10 @@ function renderInspect() {
   if (it.type === 'path') {
     const cl = h('input', { type: 'checkbox', checked: it.closed, disabled: readOnly });
     cl.addEventListener('change', () => setProp(id, 'closed', cl.checked));
-    g.append(h('div', { class: 'fld' }, it.pts.length + ' points', h('span', { class: 'clr' }, h('label', {}, cl, 'closed'))));
+    const sm = h('input', { type: 'checkbox', checked: !!it.smooth, disabled: readOnly });
+    sm.addEventListener('change', () => setOpt(id, 'smooth', sm.checked, false));
+    g.append(h('div', { class: 'fld' }, it.pts.length + ' points', h('span', { class: 'clr' }, h('label', {}, cl, 'Closed'),
+      h('label', { title: 'A smooth curve through the points. A smooth path ignores the corner radius.' }, sm, 'Smooth'))));
   }
   pane.append(g);
 
@@ -2685,10 +2899,12 @@ function renderInspect() {
     ['outside', 'Outside', 'Outside the edge: the full fill shows']], v => setOpt(id, 'align', v, 'center')));
   // An inside outline is cut at the edge: a corner that points out is sharp with each join. Only a closed path can have corners that point in.
   const inNote = it.align !== 'inside' ? '' : it.type === 'path' ? ' With the outline inside, only corners that point into the shape change.' : ' With the outline inside, this has no visible effect on this shape.';
-  if (CORNER_TYPES.includes(it.type)) og.append(segField('Corners', it.join || defaultJoin(it.type), [
-    ['round', 'Round', 'Round corners.' + inNote], ['miter', 'Spiked', 'Sharp (miter) corners. Corners sharper than about 29° are cut flat.' + inNote]], v => setOpt(id, 'join', v, defaultJoin(it.type))));
+  const corners = CORNER_TYPES.includes(it.type) && !it.smooth;   // a smooth path has no corners
+  if (corners) og.append(segField('Corners', it.join || defaultJoin(it.type), [
+    ['round', 'Round', 'Round joins of the outline.' + inNote], ['miter', 'Spiked', 'Sharp (miter) joins of the outline. Corners sharper than about 29° are cut flat.' + inNote]], v => setOpt(id, 'join', v, defaultJoin(it.type))));
   if (og.childElementCount) pane.append(og);
-  if (inNote && CORNER_TYPES.includes(it.type)) pane.append(h('p', { class: 'hint', text: 'Corners:' + inNote }));
+  if (inNote && corners) pane.append(h('p', { class: 'hint', text: 'Corners:' + inNote }));
+  if (corners && it.type !== 'text') pane.append(h('p', { class: 'hint', text: 'Round/Spiked: the joins of the outline (they show at corner radius 0). Corner radius: the shape. With the outline inside, a round join cannot round the outer corner: use the corner radius.' }));
   pane.append(h('div', { class: 'grp', text: 'Actions' }), arrangeActs());
 }
 
