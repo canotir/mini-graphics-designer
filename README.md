@@ -6,7 +6,7 @@ A vector graphics editor in one HTML file. It runs as a claude.ai artifact with 
 
 ## Objective
 
-Draft, not yet approved by the owner.
+Approved by the owner on 2026-12-05.
 
 - **Problem:** The jelk packages have no tool for simple vector graphics (icons, diagrams, illustrations) that Claude and the user can edit together.
 - **Minimal result:** One page `skill/mini-graphics/assets/index.html` in the Mini UI style. The user draws rectangles, ellipses, lines, paths and text (also multi-line); selects, moves, resizes, restacks, duplicates, aligns, hides, locks and deletes them; moves them with the arrow keys; edits their properties and colors (also from swatches); uses a grid with snap; sets the drawing size and background; loads a sample drawing; and exports one SVG file. The data is in the project database (`gfx/drawing`), so Claude can read and write it.
