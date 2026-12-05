@@ -126,8 +126,11 @@
   #snap-btn.on { color: var(--ed-accent); border-color: var(--ed-accent); }
   .seg { display: inline-flex; border: 1px solid var(--ed-line); border-radius: 6px; overflow: hidden; }
   .seg button { border: 0; background: var(--ed-panel); padding: 0 8px; min-height: calc(var(--ctl-h) - 2px); font-size: 13px; }
-  .seg button:hover { color: var(--ed-accent); }
+  .seg button:hover:not(:disabled) { color: var(--ed-accent); }
   .seg button[aria-pressed="true"] { background: var(--ed-accent-bg); color: var(--ed-accent); font-weight: 600; }
+  .fld .seg button { flex: 1; }   /* a segmented control in the Inspector fills the width of its field */
+  .seg button:disabled { opacity: .45; cursor: default; }   /* as .btn:disabled in Mini UI Designer */
+  .fgrid.ends { align-items: end; }   /* a label on two lines keeps the inputs of a row on one line */
   .refpt { flex: none; display: grid; grid-template-columns: repeat(3, 18px); gap: 3px; padding: 3px; border: 1px solid var(--ed-line); border-radius: 6px; width: max-content; }
   .refpt button { width: 18px; height: 18px; padding: 0; border: 1px solid var(--ed-line); border-radius: 3px; background: var(--ed-panel); }
   .refpt button[aria-pressed="true"] { background: var(--ed-accent); border-color: var(--ed-accent); }
@@ -437,6 +440,11 @@ const ZOOM_EPS = 1e-9;                    // float tolerance when the zoom is co
 const ZOOMS = [0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
 const FONTS = { sans: 'system-ui, sans-serif', serif: 'Georgia, serif', mono: 'ui-monospace, monospace' };
 const TYPES = ['rect', 'ellipse', 'triangle', 'polygon', 'line', 'path', 'text'];
+const ALIGNS = ['center', 'inside', 'outside'];   // outline position on closed shapes; center is the SVG stroke (left out of the data)
+const JOINS = ['round', 'miter'];         // corners of the outline (the UI calls miter "spiked")
+const CORNER_TYPES = ['rect', 'triangle', 'polygon', 'path', 'text'];   // types with corners: ellipses and lines have no join
+const SEAM_PX = 0.5;                      // an outside outline goes this far under the fill (screen px; in the export, px at 100 %): no light seam on sloped edges
+const MITER_LIMIT = 4;                    // spiked corners sharper than about 29° get a flat end: a thin tip makes no long spike (the SVG default)
 const SWATCHES = ['none', '#000000', '#ffffff', '#1f2328', '#57606a', '#d8dde3',
   '#c62828', '#ef6c00', '#f9a825', '#2e7d32', '#0e7c86', '#1660e8', '#3730a3', '#8e24aa', '#d6198a', '#795548', '#4f8cf7', '#a5d6a7'];
 
@@ -614,7 +622,7 @@ function cleanView(raw, problems) {
 }
 
 const ITEM_KEYS = {
-  common: ['id', 'type', 'name', 'hidden', 'locked', 'fill', 'stroke', 'sw', 'opacity', 'rot'],
+  common: ['id', 'type', 'name', 'hidden', 'locked', 'fill', 'stroke', 'sw', 'opacity', 'fill_op', 'stroke_op', 'align', 'join', 'rot'],
   rect: ['x', 'y', 'w', 'h', 'rx'], ellipse: ['x', 'y', 'w', 'h'], triangle: ['x', 'y', 'w', 'h'], polygon: ['x', 'y', 'w', 'h', 'n'], line: ['x1', 'y1', 'x2', 'y2'],
   path: ['pts', 'closed'], text: ['x', 'y', 'text', 'size', 'font', 'weight', 'anchor'],
 };
@@ -669,6 +677,17 @@ function cleanItem(it, i, seen, problems, unit) {
   }
   o.sw = pickVal(it.sw, inLim(it.sw, 0, STROKE_MAX_PX, unit), rnd(+it.sw), def.sw, 'sw', where, problems);
   o.opacity = pickVal(it.opacity, isNum(it.opacity, 0, 1), rnd(+it.opacity), 1, 'opacity', where, problems);
+  for (const k of ['fill_op', 'stroke_op']) { const v = pickVal(it[k], isNum(it[k], 0, 1), rnd(+it[k]), 1, k, where, problems); if (v < 1) o[k] = v; }   // 1 is left out
+  if (it.align !== undefined && it.align !== 'center') {
+    if (!ALIGNS.includes(it.align)) problems.push(where + ': align must be ' + ALIGNS.join(', ') + '. It is left out.');
+    else if (!isClosed(o)) problems.push(where + ': align "' + it.align + '" is only for closed shapes. It is left out.');
+    else o.align = it.align;
+  }
+  if (it.join !== undefined) {
+    if (!JOINS.includes(it.join)) problems.push(where + ': join must be ' + JOINS.join(' or ') + '. It is left out.');
+    else if (!CORNER_TYPES.includes(o.type)) problems.push(where + ': ' + (/^[aeiou]/.test(o.type) ? 'an ' : 'a ') + o.type + ' has no corners: join is left out.');
+    else if (it.join !== defaultJoin(o.type)) o.join = it.join;   // the default of the type is left out
+  }
   const rot = pickVal(it.rot, isNum(it.rot, -FULL_TURN_DEG, FULL_TURN_DEG), normDeg(+it.rot), 0, 'rot', where, problems);
   if (rot && (o.type === 'line' || o.type === 'path')) { const b = bboxOf(o); bakeRot(o, rot, ...centerOf(b)); }   // turned into the points
   else if (rot) o.rot = rot;   // 0 is left out
@@ -684,6 +703,12 @@ function pickVal(v, ok, clean, def, key, where, problems) {
   problems.push(where + ': bad ' + key + ', default used.');
   return def;
 }
+
+// Closed shapes can have the outline inside or outside. Lines, open paths and text have it on the center line only.
+const isClosed = it => ['rect', 'ellipse', 'triangle', 'polygon'].includes(it.type) || (it.type === 'path' && it.closed === true);
+// The corners of each type before the join field: rects and text have the SVG default (miter), the others round corners.
+// Old drawings keep their look.
+const defaultJoin = type => ['triangle', 'polygon', 'path'].includes(type) ? 'round' : 'miter';
 
 function defaultsFor(type, unit = D.unit) {
   if (type === 'line' || type === 'path') return { fill: 'none', stroke: INK, sw: fromPx(DEFAULT_SW_PX, unit) };
@@ -807,26 +832,102 @@ function shapePoints(it) {
   return pts;
 }
 
-// Builds the SVG element of one item. Text goes in as text, never as markup.
-function shapeEl(it) {
+// The stroke-linejoin attributes of an item. They come before stroke-linecap: the export of old drawings keeps its text.
+function joinAttrs(it) {
+  if (!CORNER_TYPES.includes(it.type)) return {};
+  if ((it.join || defaultJoin(it.type)) === 'round') return { 'stroke-linejoin': 'round' };
+  return it.join ? { 'stroke-linejoin': 'miter', 'stroke-miterlimit': MITER_LIMIT } : {};   // no field: the SVG default (miter, limit 4)
+}
+
+// Builds the geometry element of one item, without paint. Text goes in as text, never as markup.
+function geomEl(it) {
+  const j = joinAttrs(it);
   let e;
   switch (it.type) {
-    case 'rect': e = svgEl('rect', { x: it.x, y: it.y, width: it.w, height: it.h, rx: it.rx || null }); break;
+    case 'rect': e = svgEl('rect', { x: it.x, y: it.y, width: it.w, height: it.h, rx: it.rx || null, ...j }); break;
     case 'ellipse': e = svgEl('ellipse', { cx: rnd(it.x + it.w / 2), cy: rnd(it.y + it.h / 2), rx: rnd(it.w / 2), ry: rnd(it.h / 2) }); break;
-    case 'triangle': case 'polygon': e = svgEl('polygon', { points: shapePoints(it).map(p => p.join(',')).join(' '), 'stroke-linejoin': 'round' }); break;
+    case 'triangle': case 'polygon': e = svgEl('polygon', { points: shapePoints(it).map(p => p.join(',')).join(' '), ...j }); break;
     case 'line': e = svgEl('line', { x1: it.x1, y1: it.y1, x2: it.x2, y2: it.y2, 'stroke-linecap': 'round' }); break;
-    case 'path': e = svgEl(it.closed ? 'polygon' : 'polyline', { points: it.pts.map(p => p.join(',')).join(' '), 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }); break;
+    case 'path': e = svgEl(it.closed ? 'polygon' : 'polyline', { points: it.pts.map(p => p.join(',')).join(' '), ...j, 'stroke-linecap': 'round' }); break;
     case 'text': {
-      e = svgEl('text', { x: it.x, y: it.y, 'font-size': it.size, 'font-family': FONTS[it.font], 'font-weight': it.weight === 'bold' ? 'bold' : null, 'text-anchor': it.anchor === 'start' ? null : it.anchor });
+      e = svgEl('text', { x: it.x, y: it.y, 'font-size': it.size, 'font-family': FONTS[it.font], 'font-weight': it.weight === 'bold' ? 'bold' : null, 'text-anchor': it.anchor === 'start' ? null : it.anchor, ...j });
       const lines = it.text.split('\n');
       if (lines.length === 1) e.textContent = it.text;
       else lines.forEach((ln, i) => { const t = svgEl('tspan', { x: it.x, dy: i ? LINE_HEIGHT : null }); t.textContent = ln || ' '; e.appendChild(t); });
       break;
     }
   }
-  e.setAttribute('fill', it.fill);
-  e.setAttribute('stroke', it.stroke);
-  if (it.stroke !== 'none') e.setAttribute('stroke-width', String(it.sw));
+  return e;
+}
+
+// The outline position that the rendering uses: inside or outside need a closed shape with a visible outline.
+const outlineAlign = it => isClosed(it) && (it.align === 'inside' || it.align === 'outside') && it.stroke !== 'none' && it.sw > 0 ? it.align : null;
+
+// Moves the corners of a closed polygon by e to the inside (e below 0: to the outside). The edges stay parallel.
+// A sharp corner moves by MITER_LIMIT times e at most.
+function insetPts(pts, e) {
+  const q = pts.filter((p, i) => { const n = pts[(i + 1) % pts.length]; return p[0] !== n[0] || p[1] !== n[1]; });
+  let area = 0;
+  q.forEach((p, i) => { const n = q[(i + 1) % q.length]; area += p[0] * n[1] - n[0] * p[1]; });
+  if (q.length < 3 || !area) return pts;
+  const sg = Math.sign(area);
+  const normal = (a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); return [-sg * dy / l, sg * dx / l]; };   // to the inside
+  return q.map((p, i) => {
+    const n1 = normal(q[(i - 1 + q.length) % q.length], p), n2 = normal(p, q[(i + 1) % q.length]);
+    const sx = n1[0] + n2[0], sy = n1[1] + n2[1], d = 1 + n1[0] * n2[0] + n1[1] * n2[1];
+    const f = Math.min(1 / Math.max(d, Number.EPSILON), MITER_LIMIT / Math.max(Math.hypot(sx, sy), Number.EPSILON));
+    return [rnd(p[0] + sx * e * f), rnd(p[1] + sy * e * f)];
+  });
+}
+// The outline of a closed shape as path data, e smaller on all sides (for the hole of an outside outline).
+function holeD(it, e) {
+  const n = v => rnd(Math.max(0, v));
+  if (it.type === 'rect') {
+    const x = rnd(it.x + e), y = rnd(it.y + e), w = n(it.w - 2 * e), h = n(it.h - 2 * e);
+    const rx = n(Math.min(it.rx || 0, it.w / 2) - e), ry = n(Math.min(it.rx || 0, it.h / 2) - e);   // as SVG: ry is rx, each one at most half the side
+    if (!rx || !ry) return 'M' + x + ' ' + y + 'h' + w + 'v' + h + 'h' + -w + 'z';
+    const a = (dx, dy) => 'a' + rx + ' ' + ry + ' 0 0 1 ' + dx + ' ' + dy;
+    return 'M' + rnd(x + rx) + ' ' + y + 'h' + rnd(w - 2 * rx) + a(rx, ry) + 'v' + rnd(h - 2 * ry) + a(-rx, ry) + 'h' + rnd(2 * rx - w) + a(-rx, -ry) + 'v' + rnd(2 * ry - h) + a(rx, -ry) + 'z';
+  }
+  if (it.type === 'ellipse') {
+    const rx = n(it.w / 2 - e), ry = n(it.h / 2 - e), cx = rnd(it.x + it.w / 2), cy = rnd(it.y + it.h / 2);
+    const a = dx => 'a' + rx + ' ' + ry + ' 0 1 0 ' + dx + ' 0';
+    return 'M' + rnd(cx - rx) + ' ' + cy + a(rnd(2 * rx)) + a(rnd(-2 * rx)) + 'z';
+  }
+  const pts = insetPts(it.type === 'path' ? it.pts : shapePoints(it), e);
+  return 'M' + pts.map(p => p.join(' ')).join('L') + 'z';
+}
+
+// Builds the SVG element of one item. The outline on the center line is one element (the SVG stroke).
+// SVG has no outline position, so an inside or outside outline is a group: the outline is drawn at double width
+// and cut by a clip path to the inside of the shape, or to the outside (a large rectangle with the shape as a hole,
+// clip-rule evenodd). The clip path cuts the hit area too. Its id is the item id with ".clip": item ids have no ".",
+// so the id is not the same as an item id.
+// scale: screen px per drawing unit. The outside outline goes SEAM_PX under the fill: no light seam on sloped edges.
+function shapeEl(it, scale = spu()) {
+  const al = outlineAlign(it);
+  const fillOf = e => { e.setAttribute('fill', it.fill); if (it.fill_op !== undefined) e.setAttribute('fill-opacity', String(it.fill_op)); };
+  const strokeOf = (e, w) => { e.setAttribute('stroke', it.stroke); if (it.stroke === 'none') return; e.setAttribute('stroke-width', String(w)); if (it.stroke_op !== undefined) e.setAttribute('stroke-opacity', String(it.stroke_op)); };
+  let e;
+  if (!al) { e = geomEl(it); fillOf(e); strokeOf(e, it.sw); }
+  else {
+    e = svgEl('g');
+    const body = geomEl(it), line = geomEl(it), cp = svgEl('clipPath', { id: it.id + '.clip' });
+    fillOf(body); body.setAttribute('stroke', 'none');
+    line.setAttribute('fill', 'none'); strokeOf(line, rnd(2 * it.sw));
+    line.setAttribute('clip-path', 'url(#' + it.id + '.clip)');
+    if (al === 'inside') {
+      cp.appendChild(geomEl(it));
+      e.append(svgEl('defs', {}), body, line);
+    } else {
+      // The large rectangle holds the outline with the widest spike of a miter corner. Without a fill, there is no seam to hide.
+      const b = bboxOf(it), pad = (MITER_LIMIT + 1) * it.sw, under = it.fill === 'none' ? 0 : Math.min(SEAM_PX / scale, it.sw / 2);
+      const big = 'M' + rnd(b.x - pad) + ' ' + rnd(b.y - pad) + 'h' + rnd(b.w + 2 * pad) + 'v' + rnd(b.h + 2 * pad) + 'h' + rnd(-b.w - 2 * pad) + 'z';
+      cp.appendChild(svgEl('path', { d: big + holeD(it, under), 'clip-rule': 'evenodd' }));
+      e.append(svgEl('defs', {}), line, body);   // the outline under the fill: the full fill shows
+    }
+    e.firstChild.appendChild(cp);
+  }
   if (it.opacity < 1) e.setAttribute('opacity', String(it.opacity));
   return e;
 }
@@ -838,7 +939,7 @@ function exportSvg(d) {
   const root = svgEl('svg', { xmlns: NS, width: rnd(d.w * f) + suf, height: rnd(d.h * f) + suf, viewBox: '0 0 ' + d.w + ' ' + d.h });
   const kids = [];
   if (d.bg) kids.push(svgEl('rect', { width: '100%', height: '100%', fill: d.bg }));
-  for (const it of d.items) if (!it.hidden) { const e = shapeEl(it); e.setAttribute('id', it.id); const t = rotAttr(it); if (t) e.setAttribute('transform', t); kids.push(e); }
+  for (const it of d.items) if (!it.hidden) { const e = shapeEl(it, upx(d.unit)); e.setAttribute('id', it.id); const t = rotAttr(it); if (t) e.setAttribute('transform', t); kids.push(e); }
   // One line for each top-level element. No line breaks inside an element: they change the layout of text.
   const open = ser.serializeToString(root).replace(/\/>$/, '>');
   const body = kids.map(e => ser.serializeToString(e).replace(' xmlns="' + NS + '"', ''));
@@ -1099,10 +1200,14 @@ function renderShapes() {
     // Thin or unfilled shapes get an invisible wide line, so that a click can hit them.
     if (it.type === 'line' || it.fill === 'none' || it.sw * spu() < HIT_STROKE_PX) {
       if (it.type !== 'text') {
-        const hit = shapeEl(it);
-        hit.setAttribute('fill', 'none'); hit.setAttribute('stroke', 'transparent'); hit.removeAttribute('opacity');
+        const hit = geomEl(it);
+        hit.setAttribute('fill', 'none'); hit.setAttribute('stroke', 'transparent');
         hit.setAttribute('stroke-width', String(Math.max(it.sw, HIT_STROKE_PX / spu())));
         hit.setAttribute('pointer-events', 'stroke');
+        if (outlineAlign(it)) {   // the hit area follows the cut outline: inside or outside of the edge only
+          hit.setAttribute('stroke-width', String(Math.max(2 * it.sw, HIT_STROKE_PX / spu())));
+          hit.setAttribute('clip-path', 'url(#' + it.id + '.clip)');
+        }
         g.appendChild(hit);
       }
     }
@@ -1858,19 +1963,34 @@ function numField(label, value, onSet, opts = {}) {
     inp.setAttribute('aria-invalid', String(!ok));
     if (ok) onSet(rnd(v));
   });
-  return h('label', { class: 'fld' }, label, inp);
+  // A word joiner after a dash: a range such as (0–1) does not break over two lines.
+  return h('label', { class: 'fld' }, label.replace(/–/g, '–\u2060'), inp);
 }
 function colorField(label, value, onSet, allowNone) {
   const isNone = value === 'none' || value === null;
-  const hex6 = v => /^#[0-9a-fA-F]{6}$/.test(v) ? v : (/^#[0-9a-fA-F]{3}$/.test(v) ? '#' + [...v.slice(1)].map(c => c + c).join('') : '#000000');
+  const hex6 = v => /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(v) ? v.slice(0, 7) : (/^#[0-9a-fA-F]{3}$/.test(v) ? '#' + [...v.slice(1)].map(c => c + c).join('') : '#000000');
+  // The color picker has no alpha. A new color from the picker keeps the alpha (#rrggbbaa) of the current color.
+  const alpha = !isNone && /^#[0-9a-fA-F]{8}$/.test(value) ? value.slice(7) : '';
   const pick = h('input', { type: 'color', value: hex6(isNone ? '#000000' : value), 'aria-label': label + ' color', disabled: readOnly || isNone });
   const txt = h('input', { type: 'text', value: isNone ? '' : value, placeholder: 'none', 'aria-label': label + ' hex', disabled: readOnly || isNone, spellcheck: 'false' });
   const none = h('input', { type: 'checkbox', checked: isNone, disabled: readOnly, 'aria-label': label + ': none' });
-  pick.addEventListener('input', () => { txt.value = pick.value; });
-  pick.addEventListener('change', () => onSet(pick.value));
+  pick.addEventListener('input', () => { txt.value = pick.value + alpha; });
+  pick.addEventListener('change', () => onSet(pick.value + alpha));
   txt.addEventListener('change', () => { const ok = COLOR_RE.test(txt.value); txt.setAttribute('aria-invalid', String(!ok)); if (ok) onSet(txt.value); });
   none.addEventListener('change', () => onSet(none.checked ? (allowNone === 'null' ? null : 'none') : (allowNone === 'null' ? '#ffffff' : INK)));
   return h('div', { class: 'fld' }, label, h('div', { class: 'clr' }, pick, txt, h('label', {}, none, 'none')));
+}
+// A segmented control (as in Mini UI Designer). opts: [key, label, title].
+// The panel renders again after a change: the focus goes to the new pressed button, so the keyboard user keeps the place.
+function segField(label, value, opts, onSet) {
+  const press = k => {
+    if (k === value) return;
+    onSet(k);
+    const b = document.querySelector('#pane-inspect .seg[aria-label="' + CSS.escape(label) + '"] button[data-v="' + CSS.escape(k) + '"]');
+    if (b) b.focus();
+  };
+  return h('div', { class: 'fld' }, label, h('span', { class: 'seg', role: 'group', 'aria-label': label },
+    ...opts.map(([k, l, t]) => h('button', { type: 'button', 'data-v': k, title: t, 'aria-pressed': String(k === value), disabled: readOnly, onclick: () => press(k) }, l))));
 }
 function selField(label, value, keys, onSet, labels) {
   const s = h('select', { 'aria-label': label, disabled: readOnly }, ...keys.map(k => h('option', { value: k, selected: k === value }, labels ? labels[k] : k)));
@@ -1921,8 +2041,16 @@ function fitRatio(edited, land) {
 }
 
 function setProp(id, k, v) {
-  change(() => { const it = byId(id); if (!it) return; it[k] = v; if (k === 'stroke' && v !== 'none' && !it.sw) it.sw = fromPx(DEFAULT_SW_PX); });
+  change(() => {
+    const it = byId(id); if (!it) return;
+    it[k] = v;
+    if (k === 'stroke' && v !== 'none' && !it.sw) it.sw = fromPx(DEFAULT_SW_PX);
+    if (k === 'closed' && !v) delete it.align;   // an open path has its outline on the center line only
+  });
 }
+
+// Sets an optional field. The default value is left out of the data.
+function setOpt(id, k, v, def) { change(() => { const it = byId(id); if (!it) return; if (v === def) delete it[k]; else it[k] = v; }); }
 
 function renderInspect() {
   const pane = $('#pane-inspect'); pane.replaceChildren();
@@ -2004,9 +2132,21 @@ function renderInspect() {
     h('div', { class: 'fgrid one' },
       colorField('Fill', it.fill, v => setProp(id, 'fill', v)),
       colorField('Stroke', it.stroke, v => setProp(id, 'stroke', v))),
-    h('div', { class: 'fgrid' },
+    h('div', { class: 'fgrid ends' },
       numField('Stroke width (' + D.unit + ')', it.sw, v => setProp(id, 'sw', v), { min: 0, max: rnd(lim(STROKE_MAX_PX)) }),
-      numField('Opacity (0–1)', it.opacity, v => setProp(id, 'opacity', v), { min: 0, max: 1, step: '0.05' })));
+      numField('Opacity (0–1)', it.opacity, v => setProp(id, 'opacity', v), { min: 0, max: 1, step: '0.05' }),
+      numField('Fill opacity (0–1)', it.fill_op ?? 1, v => setOpt(id, 'fill_op', v, 1), { min: 0, max: 1, step: '0.05' }),
+      numField('Stroke opacity (0–1)', it.stroke_op ?? 1, v => setOpt(id, 'stroke_op', v, 1), { min: 0, max: 1, step: '0.05' })));
+  const og = h('div', { class: 'fgrid one' });
+  if (isClosed(it)) og.append(segField('Outline position', it.align || 'center', [
+    ['center', 'Center', 'On the edge: half inside, half outside'], ['inside', 'Inside', 'Inside the edge: the shape keeps its size'],
+    ['outside', 'Outside', 'Outside the edge: the full fill shows']], v => setOpt(id, 'align', v, 'center')));
+  // An inside outline is cut at the edge: a corner that points out is sharp with each join. Only a closed path can have corners that point in.
+  const inNote = it.align !== 'inside' ? '' : it.type === 'path' ? ' With the outline inside, only corners that point into the shape change.' : ' With the outline inside, this has no visible effect on this shape.';
+  if (CORNER_TYPES.includes(it.type)) og.append(segField('Corners', it.join || defaultJoin(it.type), [
+    ['round', 'Round', 'Round corners.' + inNote], ['miter', 'Spiked', 'Sharp (miter) corners. Corners sharper than about 29° are cut flat.' + inNote]], v => setOpt(id, 'join', v, defaultJoin(it.type))));
+  if (og.childElementCount) pane.append(og);
+  if (inNote && CORNER_TYPES.includes(it.type)) pane.append(h('p', { class: 'hint', text: 'Corners:' + inNote }));
   pane.append(h('div', { class: 'grp', text: 'Actions' }), arrangeActs());
 }
 
