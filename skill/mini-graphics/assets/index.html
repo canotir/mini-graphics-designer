@@ -92,9 +92,9 @@
   .fld input, .fld select, .fld textarea, .tb-num { height: var(--ctl-h); border: 1px solid var(--ed-line); border-radius: 6px; padding: 0 8px; background: var(--ed-input); color: var(--ed-text); font-size: 13px; width: 100%; }
   .fld textarea { height: auto; padding: 4px 8px; resize: vertical; }
   .fld input[aria-invalid="true"] { border-color: var(--ed-err); }
-  .clr { display: flex; gap: 4px; align-items: center; }
+  .clr { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }   /* in a narrow panel, the alpha field or "none" goes to a second line */
   .clr input[type=color] { flex: none; width: var(--ctl-h); padding: 1px; }
-  .clr input[type=text] { flex: 1; }
+  .clr input[type=text] { flex: 1; min-width: 9ch; }   /* a hex color with alpha (#rrggbbaa) stays readable in a narrow panel */
   .clr label { display: flex; gap: 4px; align-items: center; font-size: 12px; color: var(--ed-text); flex: none; }
   .acts { display: flex; flex-wrap: wrap; gap: 4px; }
   .layer { display: flex; align-items: center; gap: 2px; border-radius: 4px; }
@@ -173,9 +173,30 @@
   .seg button { border: 0; background: var(--ed-panel); padding: 0 8px; min-height: calc(var(--ctl-h) - 2px); font-size: 13px; }
   .seg button:hover:not(:disabled) { color: var(--ed-accent); }
   .seg button[aria-pressed="true"] { background: var(--ed-accent-bg); color: var(--ed-accent); font-weight: 600; }
-  .fld .seg button { flex: 1; }   /* a segmented control in the Inspector fills the width of its field */
+  .fld .seg button { flex: 1; min-width: 0; padding: 0 3px; font-size: 12px; }   /* a segmented control in the Inspector fills the width of its field; three labels fit in a 200 px panel */
   .seg button:disabled { opacity: .45; cursor: default; }   /* as .btn:disabled in Mini UI Designer */
   .fgrid.ends { align-items: end; }   /* a label on two lines keeps the inputs of a row on one line */
+  /* Gradient editor (M10). A frame shows which paint the fields belong to. */
+  .grad { display: grid; gap: 6px; padding: 6px; border: 1px solid var(--ed-line); border-radius: 6px; }
+  /* Colors with alpha show on a checker, as the transparent page does; the checker also keeps the bar visible in dark mode. */
+  .checker { background: repeating-conic-gradient(#d8dde3 0 25%, #ffffff 0 50%) 0 0 / 8px 8px; }
+  .checker > div { width: 100%; height: 100%; border-radius: inherit; }
+  .grad-top { display: flex; gap: 8px; align-items: center; }
+  .grad-prev { flex: none; width: 40px; height: 40px; border-radius: 4px; border: 1px solid var(--ed-line); }   /* the gradient on a square: it shows the angle or the center */
+  .grad-side { flex: 1; min-width: 0; }
+  .grad-bar { height: 12px; border-radius: 4px; border: 1px solid var(--ed-line); }   /* the stops from 0 to 1, left to right: the same order as the stop list */
+  .grad-side .hint, .grad .hint.ang { margin: 2px 0 0; }
+  /* A stop: color and position on one line in a wide panel. Below about 260 px, position and Delete go to a second line,
+     so that the hex field stays readable. */
+  .stop-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; }
+  .stop-row > .fld { flex: 1 1 170px; min-width: 0; }
+  .stop-pos { display: flex; gap: 6px; align-items: end; flex: none; }
+  .stop-pos .fld { width: 72px; }
+  .fld .clr input.alpha { flex: none; width: 7ch; padding: 0 4px; }   /* 0 to 100: three digits and the spin buttons */
+  .clr .alpha-l { gap: 2px; }
+  .fx-toggles { gap: 12px; }   /* the two toggles stand far enough apart to read as two choices */
+  .hint.warn { color: var(--ed-warn); }
+  #art.fx-off .shapes [filter] { filter: none; }   /* during a drag the items show without glow and shadow (M10): filters make each frame slow */
   .refpt { flex: none; display: grid; grid-template-columns: repeat(3, 18px); gap: 3px; padding: 3px; border: 1px solid var(--ed-line); border-radius: 6px; width: max-content; }
   .refpt button { width: 18px; height: 18px; padding: 0; border: 1px solid var(--ed-line); border-radius: 3px; background: var(--ed-panel); }
   .refpt button[aria-pressed="true"] { background: var(--ed-accent); border-color: var(--ed-accent); }
@@ -381,9 +402,11 @@
 // ================================================================ constants
 
 const APP_VERSION = '0.1.0-dev';
-const SCHEMA_VERSION = 3;                 // data model version of meta/schema. The page also reads versions 1 (all px) and 2 (no groups).
+const SCHEMA_VERSION = 4;                 // data model version of meta/schema. The page also reads versions 1 (all px), 2 (no groups) and 3 (no gradients, no effects).
 // Version 3 (M9): groups. A page of version 2 does not know groups and would drop them with all their items at its next
 // save; with version 3 in meta/schema, such a page opens read-only.
+// Version 4 (M10): gradient paint and effects (fx). A page of version 3 would replace each gradient with the default color
+// and drop each fx at its next save; with version 4 in meta/schema, such a page opens read-only.
 const DOC_PATH = 'gfx/drawing';
 const SCHEMA_PATH = 'meta/schema';
 const NS = 'http://www.w3.org/2000/svg';
@@ -540,6 +563,21 @@ const STRAIGHT_EPS_RAD = 1e-9;            // a corner angle this near to 0 or 18
 const SMOOTH_FIT_STEPS = 16;              // resize of a smooth path: the most correction steps until the curve box is the target box
 const SMOOTH_FIT_REL = 1e-13;             // resize of a smooth path: the curve box may differ by this part of its largest number (near the 14 digits of rnd)
 const MITER_LIMIT = 4;                    // spiked corners sharper than about 29° get a flat end: a thin tip makes no long spike (the SVG default)
+// Gradients and effects (M10). See README, "Gradients and effects".
+const GRAD_TYPES = ['linear', 'radial'];
+const STOPS_MIN = 2, STOPS_MAX = 8;       // color stops of a gradient: 2 make a gradient; 8 are enough for a rainbow and keep the stop editor short
+const GRAD_KEYS = { linear: ['type', 'angle', 'stops'], radial: ['type', 'cx', 'cy', 'r', 'stops'] };
+const STOP_KEYS = ['at', 'color'];
+const GRAD_R_MIN = 0.001;                 // radial radius, in parts of the box: a smaller ellipse is less than a pixel in all practical boxes, and 0 does not paint
+const GRAD_R_MAX = 10;                    // radial radius, in parts of the box: 10 boxes is far past the corners, so a larger value has no visible effect
+const DEFAULT_RADIAL = { cx: 0.5, cy: 0.5, r: 0.5 };   // the circle (ellipse) in the box: the last stop is at the edge of the box
+const GRAD_END_COLOR = '#ffffff';         // the second stop of a new gradient (the first stop takes the current color)
+const FX_KEYS = ['glow', 'shadow'], GLOW_KEYS = ['color', 'blur'], SHADOW_KEYS = ['dx', 'dy', 'blur', 'color'];
+const FX_BLUR_MAX_PX = 200;               // blur (standard deviation) of glow and shadow: the filter cost grows with the blur area; a larger blur shows only as a faint tint
+const FX_OFFSET_MAX_PX = 10000;           // shadow offset on each axis
+const FX_REACH = 3;                       // a Gaussian blur is visible to about 3 standard deviations: the filter region grows by 3 blur values
+const GLOW_COLOR = '#ffd54f', GLOW_BLUR_PX = 6;              // a new glow: warm yellow, soft
+const SHADOW_COLOR = '#00000066', SHADOW_OFF_PX = 4, SHADOW_FX_BLUR_PX = 3;   // a new shadow: 40 % black, down and to the right (light from the top left)
 const SWATCHES = ['none', '#000000', '#ffffff', '#1f2328', '#57606a', '#d8dde3',
   '#c62828', '#ef6c00', '#f9a825', '#2e7d32', '#0e7c86', '#1660e8', '#3730a3', '#8e24aa', '#d6198a', '#795548', '#4f8cf7', '#a5d6a7'];
 
@@ -773,7 +811,7 @@ function cleanView(raw, problems) {
 }
 
 const ITEM_KEYS = {
-  common: ['id', 'type', 'name', 'hidden', 'locked', 'fill', 'stroke', 'sw', 'opacity', 'fill_op', 'stroke_op', 'align', 'join', 'rot'],
+  common: ['id', 'type', 'name', 'hidden', 'locked', 'fill', 'stroke', 'sw', 'opacity', 'fill_op', 'stroke_op', 'align', 'join', 'rot', 'fx'],
   rect: ['x', 'y', 'w', 'h', 'rx'], ellipse: ['x', 'y', 'w', 'h'], triangle: ['x', 'y', 'w', 'h', 'rx'], polygon: ['x', 'y', 'w', 'h', 'n', 'rx'], line: ['x1', 'y1', 'x2', 'y2'],
   path: ['pts', 'closed', 'smooth', 'rx', 'rings'], text: ['x', 'y', 'text', 'size', 'font', 'weight', 'anchor'],
   group: ['items'],
@@ -834,11 +872,7 @@ function cleanItem(it, where, seen, problems, unit, depth = 0, count = { n: 0, o
     if (it[k] === true) o[k] = true;
     else if (it[k] !== undefined && it[k] !== false) problems.push(where + ': ' + k + ' must be true or false.');
   }
-  for (const k of ['fill', 'stroke']) {
-    if (it[k] === undefined) o[k] = def[k];
-    else if (it[k] === 'none' || isColor(it[k])) o[k] = it[k];
-    else { o[k] = def[k]; problems.push(where + ': ' + k + ' must be a hex color or "none".'); }
-  }
+  for (const k of ['fill', 'stroke']) o[k] = cleanPaint(it[k], def[k], k, where, problems);
   o.sw = pickVal(it.sw, inLim(it.sw, 0, STROKE_MAX_PX, unit), rnd(+it.sw), def.sw, 'sw', where, problems);
   o.opacity = pickVal(it.opacity, isNum(it.opacity, 0, 1), rnd(+it.opacity), 1, 'opacity', where, problems);
   for (const k of ['fill_op', 'stroke_op']) { const v = pickVal(it[k], isNum(it[k], 0, 1), rnd(+it[k]), 1, k, where, problems); if (v < 1) o[k] = v; }   // 1 is left out
@@ -852,6 +886,7 @@ function cleanItem(it, where, seen, problems, unit, depth = 0, count = { n: 0, o
     else if (!CORNER_TYPES.includes(o.type)) problems.push(where + ': ' + (/^[aeiou]/.test(o.type) ? 'an ' : 'a ') + o.type + ' has no corners: join is left out.');
     else if (it.join !== defaultJoin(o.type)) o.join = it.join;   // the default of the type is left out
   }
+  if (it.fx !== undefined) { const fx = cleanFx(it.fx, where, problems, unit); if (fx) o.fx = fx; }
   const rot = pickVal(it.rot, isNum(it.rot, -FULL_TURN_DEG, FULL_TURN_DEG), normDeg(+it.rot), 0, 'rot', where, problems);
   if (rot && (o.type === 'line' || o.type === 'path')) { const b = bboxOf(o); bakeRot(o, rot, ...centerOf(b)); }   // turned into the points
   else if (rot) o.rot = rot;   // 0 is left out
@@ -859,6 +894,68 @@ function cleanItem(it, where, seen, problems, unit, depth = 0, count = { n: 0, o
   for (const k of Object.keys(it)) if (!allowed.has(k)) problems.push(where + ' (' + it.id + '): unknown field "' + k + '".');
   return o;
 }
+
+// A paint (fill or stroke): a hex color, "none" or a gradient object (M10). A bad paint takes the default of the type.
+function cleanPaint(v, def, key, where, problems) {
+  if (v === undefined) return def;
+  if (v === 'none' || isColor(v)) return v;
+  if (isObj(v) && GRAD_TYPES.includes(v.type)) return cleanGradient(v, def, key, where, problems);
+  problems.push(where + ': ' + key + ' must be a hex color, "none" or a gradient (linear or radial).');
+  return def;
+}
+// A gradient: { type: 'linear', angle, stops } or { type: 'radial', cx, cy, r, stops }. All positions are parts of the
+// own box of the item (0 to 1). angle: degrees, clockwise on the screen (as rot and SVG). A bad field takes its default.
+// A bad stop is left out. With fewer than STOPS_MIN good stops, the paint is the color of the one good stop (or the default).
+function cleanGradient(g, def, key, where, problems) {
+  const w = where + ' ' + key;   // the problem text names the paint ("Item 3 fill: bad angle")
+  const o = { type: g.type };
+  if (g.type === 'linear') o.angle = pickVal(g.angle, isNum(g.angle, -FULL_TURN_DEG, FULL_TURN_DEG), normDeg(+g.angle), 0, 'angle', w, problems);
+  else {
+    for (const k of ['cx', 'cy']) o[k] = pickVal(g[k], isNum(g[k], 0, 1), rnd(+g[k]), DEFAULT_RADIAL[k], k, w, problems);
+    o.r = pickVal(g.r, isNum(g.r, GRAD_R_MIN, GRAD_R_MAX), rnd(+g.r), DEFAULT_RADIAL.r, 'r', w, problems);
+  }
+  for (const k of Object.keys(g)) if (!GRAD_KEYS[g.type].includes(k)) problems.push(w + ': unknown field ' + keyName(k) + ' is left out.');
+  const raw = Array.isArray(g.stops) ? g.stops : [];
+  if (!Array.isArray(g.stops)) problems.push(w + ': stops must be a list.');
+  const stops = [];
+  raw.forEach((st, i) => {
+    if (!isObj(st) || !isNum(st.at, 0, 1) || !isColor(st.color)) { problems.push(w + ': stop ' + (i + 1) + ' must be { at: 0 to 1, color: hex color }. It is left out.'); return; }
+    for (const k of Object.keys(st)) if (!STOP_KEYS.includes(k)) problems.push(w + ': stop ' + (i + 1) + ': unknown field ' + keyName(k) + ' is left out.');
+    stops.push({ at: rnd(st.at), color: st.color });
+  });
+  if (stops.length > STOPS_MAX) { problems.push(w + ': more than ' + STOPS_MAX + ' stops. The rest is left out.'); stops.length = STOPS_MAX; }
+  if (stops.length < STOPS_MIN) {
+    problems.push(w + ': a gradient needs ' + STOPS_MIN + ' to ' + STOPS_MAX + ' good stops. ' + (stops.length ? 'The color of the stop' : 'The default color') + ' is used.');
+    return stops.length ? stops[0].color : def;
+  }
+  o.stops = stops.sort((a, b) => a.at - b.at);   // a stable sort: stops at the same position keep their order (a hard edge)
+  return o;
+}
+// Effects (M10): { glow: { color, blur }, shadow: { dx, dy, blur, color } }. Lengths are in the drawing unit.
+// Returns null when no effect is left.
+function cleanFx(fx, where, problems, unit) {
+  if (!isObj(fx)) { problems.push(where + ': fx must be an object. It is left out.'); return null; }
+  const o = {}, B = lim(FX_BLUR_MAX_PX, unit) * (1 + LIMIT_TOL), M = lim(FX_OFFSET_MAX_PX, unit) * (1 + LIMIT_TOL);
+  for (const k of Object.keys(fx)) if (!FX_KEYS.includes(k)) problems.push(where + ': fx: unknown effect ' + keyName(k) + ' is left out.');
+  const part = (name, keys, defs) => {
+    const v = fx[name];
+    if (v === undefined) return;
+    if (!isObj(v)) { problems.push(where + ': fx.' + name + ' must be an object. It is left out.'); return; }
+    const w = where + ' fx.' + name, e = {};
+    for (const k of keys) {
+      const [ok, d] = k === 'color' ? [isColor(v[k]), defs[k]] : k === 'blur' ? [isNum(v[k], 0, B), defs[k]] : [isNum(v[k], -M, M), defs[k]];
+      e[k] = pickVal(v[k], ok, k === 'color' ? v[k] : rnd(+v[k]), d, k, w, problems);
+    }
+    for (const k of Object.keys(v)) if (!keys.includes(k)) problems.push(w + ': unknown field ' + keyName(k) + ' is left out.');
+    o[name] = e;
+  };
+  part('glow', GLOW_KEYS, defaultGlow(unit));
+  part('shadow', SHADOW_KEYS, defaultShadow(unit));
+  return Object.keys(o).length ? o : null;
+}
+const defaultGlow = (u = D.unit) => ({ color: GLOW_COLOR, blur: fromPx(GLOW_BLUR_PX, u) });
+const defaultShadow = (u = D.unit) => ({ dx: fromPx(SHADOW_OFF_PX, u), dy: fromPx(SHADOW_OFF_PX, u), blur: fromPx(SHADOW_FX_BLUR_PX, u), color: SHADOW_COLOR });
+const isGrad = p => isObj(p) && GRAD_TYPES.includes(p.type);
 
 // A missing value takes the default silently; a bad value takes the default and makes a problem.
 function pickVal(v, ok, clean, def, key, where, problems) {
@@ -1004,6 +1101,21 @@ function bakeRot(it, deg, cx, cy) {
   const f = ([x, y]) => rotPt(x, y, cx, cy, deg).map(rnd);
   if (it.type === 'line') { [it.x1, it.y1] = f([it.x1, it.y1]); [it.x2, it.y2] = f([it.x2, it.y2]); }
   else if (it.type === 'path') { it.pts = it.pts.map(f); if (it.rings) it.rings = it.rings.map(r => r.map(f)); }
+  // A linear gradient turns with the points (M10). A radial gradient keeps its place in the new box: the box of turned
+  // points is a different box, so a radial gradient on a turned line or path is only near its old look.
+  for (const k of ['fill', 'stroke']) if (isGrad(it[k]) && it[k].type === 'linear') it[k] = { ...it[k], angle: normDeg(it[k].angle + deg) };
+}
+// A resize that flips the item mirrors its gradients (M10), from orig: a drag sets them again at each move.
+// A flip on x mirrors the angle to 180 − angle and cx to 1 − cx; a flip on y mirrors the angle to −angle and cy to 1 − cy.
+function flipPaint(it, orig, sx, sy) {
+  for (const k of ['fill', 'stroke']) {
+    const g = orig[k];
+    if (!isGrad(g)) continue;
+    const o = JSON.parse(JSON.stringify(g));
+    if (o.type === 'linear') { if (sx < 0) o.angle = normDeg(HALF_TURN_DEG - o.angle); if (sy < 0) o.angle = normDeg(-o.angle); }
+    else { if (sx < 0) o.cx = rnd(1 - o.cx); if (sy < 0) o.cy = rnd(1 - o.cy); }
+    it[k] = o;
+  }
 }
 function rotAttr(it) {
   if (!it.rot) return null;
@@ -1041,6 +1153,7 @@ function moveItem(it, dx, dy) {
 function scaleItem(it, orig, ob, nb) {
   const sx = ob.w ? nb.w / ob.w : 1, sy = ob.h ? nb.h / ob.h : 1;
   const fx = x => rnd(nb.x + (x - ob.x) * sx), fy = y => rnd(nb.y + (y - ob.y) * sy);
+  if (it.type !== 'group') flipPaint(it, orig, sx, sy);
   switch (it.type) {
     case 'rect': case 'ellipse': case 'triangle': case 'polygon': {
       const xa = fx(orig.x), xb = fx(orig.x + orig.w), ya = fy(orig.y), yb = fy(orig.y + orig.h);
@@ -1077,6 +1190,7 @@ function scaleTurned(it, orig, sx, sy, fx, fy) {
   const ncx = fx(orig.x + orig.w / 2), ncy = fy(orig.y + orig.h / 2);
   it.x = rnd(ncx - w / 2); it.y = rnd(ncy - hh / 2); it.w = w; it.h = hh;
   flipRot(it, orig, sx, sy);
+  flipPaint(it, orig, sx, sy);   // a mirror on a screen axis is the same mirror in the turned frame of the item (with the mirrored angle)
 }
 // Turns an item by deg (clockwise, as the data counts) around the point px, py. Box types and text move their center
 // around the point and add deg to rot; lines and paths change their points. A group turns all its items (it has no rot).
@@ -1354,32 +1468,104 @@ function ringsHoleD(it, e) {
 // clip-rule evenodd). The clip path cuts the hit area too. Its id is the item id with ".clip": item ids have no ".",
 // so the id is not the same as an item id.
 // scale: screen px per drawing unit. The outside outline goes SEAM_PX under the fill: no light seam on sloped edges.
-function shapeEl(it, scale = spu()) {
-  const al = outlineAlign(it);
-  const fillOf = e => { e.setAttribute('fill', it.fill); if (it.fill_op !== undefined) e.setAttribute('fill-opacity', String(it.fill_op)); };
-  const strokeOf = (e, w) => { e.setAttribute('stroke', it.stroke); if (it.stroke === 'none') return; e.setAttribute('stroke-width', String(w)); if (it.stroke_op !== undefined) e.setAttribute('stroke-opacity', String(it.stroke_op)); };
+// box: the own box of the item (bboxOf). The page gives it for text after the text is on the screen (fitTextDefs).
+// Gradients and effects (M10) need definitions: the item is then a g element with a defs element as its first child
+// (as for an inside or outside outline). Their ids are the item id with ".fill", ".stroke" and ".fx".
+function shapeEl(it, scale = spu(), box = null) {
+  const al = outlineAlign(it), b = box || bboxOf(it), defs = [];
+  const paint = k => { const p = it[k]; if (!isGrad(p)) return p; defs.push(gradientEl(p, it.id + '.' + k, b)); return 'url(#' + it.id + '.' + k + ')'; };
+  const fillV = paint('fill'), strokeV = it.stroke === 'none' ? 'none' : paint('stroke');
+  const fillOf = e => { e.setAttribute('fill', fillV); if (it.fill_op !== undefined) e.setAttribute('fill-opacity', String(it.fill_op)); };
+  const strokeOf = (e, w) => { e.setAttribute('stroke', strokeV); if (strokeV === 'none') return; e.setAttribute('stroke-width', String(w)); if (it.stroke_op !== undefined) e.setAttribute('stroke-opacity', String(it.stroke_op)); };
+  const fx = fxFilterEl(it, b);
+  if (fx) defs.push(fx);
   let e;
-  if (!al) { e = geomEl(it); fillOf(e); strokeOf(e, it.sw); }
-  else {
+  if (!al) {
+    const geo = geomEl(it); fillOf(geo); strokeOf(geo, it.sw);
+    if (defs.length) { e = svgEl('g'); e.append(svgEl('defs', {}), geo); } else e = geo;
+  } else {
     e = svgEl('g');
     const body = geomEl(it), line = geomEl(it), cp = svgEl('clipPath', { id: it.id + '.clip' });
     fillOf(body); body.setAttribute('stroke', 'none');
-    line.setAttribute('fill', 'none'); strokeOf(line, rnd(2 * it.sw));
+    line.setAttribute('fill', 'none'); strokeOf(line, rnd(2 * it.sw));   // a gradient stroke: the cut outline shows the gradient
     line.setAttribute('clip-path', 'url(#' + it.id + '.clip)');
     if (al === 'inside') {
       cp.appendChild(geomEl(it));
       e.append(svgEl('defs', {}), body, line);
     } else {
       // The large rectangle holds the outline with the widest spike of a miter corner. Without a fill, there is no seam to hide.
-      const b = bboxOf(it), pad = (MITER_LIMIT + 1) * it.sw, under = it.fill === 'none' ? 0 : Math.min(SEAM_PX / scale, it.sw / 2);
+      const pad = (MITER_LIMIT + 1) * it.sw, under = it.fill === 'none' ? 0 : Math.min(SEAM_PX / scale, it.sw / 2);
       const big = 'M' + rnd(b.x - pad) + ' ' + rnd(b.y - pad) + 'h' + rnd(b.w + 2 * pad) + 'v' + rnd(b.h + 2 * pad) + 'h' + rnd(-b.w - 2 * pad) + 'z';
       cp.appendChild(svgEl('path', { d: big + holeD(it, under), 'clip-rule': 'evenodd' }));
       e.append(svgEl('defs', {}), line, body);   // the outline under the fill: the full fill shows
     }
     e.firstChild.appendChild(cp);
   }
+  if (defs.length) e.firstChild.append(...defs);
+  if (fx) e.setAttribute('filter', 'url(#' + it.id + '.fx)');
   if (it.opacity < 1) e.setAttribute('opacity', String(it.opacity));
   return e;
+}
+
+// A hex color for an SVG attribute that has a separate opacity (stop-color, flood-color): [#rgb or #rrggbb, alpha or null].
+// Some SVG importers do not read #rrggbbaa, so the export writes the alpha as an opacity.
+function splitAlpha(c) {
+  if (c.length !== 9) return [c, null];
+  return [c.slice(0, 7), rnd(parseInt(c.slice(7), 16) / 255)];
+}
+// The SVG element of a gradient. The data is relative to the own box b of the item; the element uses userSpaceOnUse
+// with the values in drawing units. objectBoundingBox would distort the angle in a box that is not square, and it
+// does not paint a box with no width or height (a horizontal line). The turn of the item comes from its transform.
+// Linear: the gradient line goes through the box center at the angle; stop 0 and stop 1 touch the two corners that
+// are farthest along it (as linear-gradient in CSS). Radial: an ellipse with the radii r × w and r × h, centered at cx, cy.
+function gradientEl(g, id, b) {
+  let e;
+  if (g.type === 'linear') {
+    const a = g.angle * RAD_PER_DEG, c = Math.cos(a), sn = Math.sin(a), [mx, my] = centerOf(b);
+    const half = (Math.abs(b.w * c) + Math.abs(b.h * sn)) / 2;
+    e = svgEl('linearGradient', { id, gradientUnits: 'userSpaceOnUse', x1: rnd(mx - c * half), y1: rnd(my - sn * half), x2: rnd(mx + c * half), y2: rnd(my + sn * half) });
+  } else {
+    // A box with no width or no height: the ellipse takes the other size on both axes (a scale of 0 does not paint).
+    const w = b.w || b.h || 1, hh = b.h || b.w || 1;
+    e = svgEl('radialGradient', { id, gradientUnits: 'userSpaceOnUse', cx: 0, cy: 0, r: 1,
+      gradientTransform: 'translate(' + rnd(b.x + g.cx * b.w) + ' ' + rnd(b.y + g.cy * b.h) + ') scale(' + rnd(g.r * w) + ' ' + rnd(g.r * hh) + ')' });
+  }
+  for (const st of g.stops) { const [c, op] = splitAlpha(st.color); e.appendChild(svgEl('stop', { offset: st.at, 'stop-color': c, 'stop-opacity': op })); }
+  return e;
+}
+// The filter of the effects (M10). The region is in user space (userSpaceOnUse): the box of the item, larger on each side
+// by the outline (with the widest miter spike), FX_REACH blur values and the shadow offset. Then a large blur on a small
+// item is not cut (a region in parts of the box, the SVG default, cuts it).
+// The shadow offset is on the screen axes: the light does not turn with the item. The item element has the turn
+// (rot) in its user space, so the offset turns back by rot.
+// Glow: a blurred copy of the item alpha in the glow color, under the item. Shadow: the same, with an offset, under the glow.
+function fxFilterEl(it, b) {
+  const fx = it.fx;
+  if (!fx) return null;
+  const line = it.stroke === 'none' ? 0 : (MITER_LIMIT + 1) * it.sw;
+  let reach = 0, dx = 0, dy = 0;
+  if (fx.glow) reach = FX_REACH * fx.glow.blur;
+  if (fx.shadow) { [dx, dy] = it.rot ? rotPt(fx.shadow.dx, fx.shadow.dy, 0, 0, -it.rot) : [fx.shadow.dx, fx.shadow.dy]; reach = Math.max(reach, FX_REACH * fx.shadow.blur + Math.hypot(dx, dy)); }
+  const pad = line + reach;
+  const f = svgEl('filter', { id: it.id + '.fx', filterUnits: 'userSpaceOnUse', x: rnd(b.x - pad), y: rnd(b.y - pad), width: rnd(b.w + 2 * pad), height: rnd(b.h + 2 * pad), 'color-interpolation-filters': 'sRGB' });
+  const tint = (src, color, res) => {   // the blurred alpha in a color
+    const [c, op] = splitAlpha(color);
+    f.append(svgEl('feFlood', { 'flood-color': c, 'flood-opacity': op, result: res + '-c' }), svgEl('feComposite', { in: res + '-c', in2: src, operator: 'in', result: res }));
+  };
+  const merge = svgEl('feMerge');
+  if (fx.shadow) {
+    f.append(svgEl('feGaussianBlur', { in: 'SourceAlpha', stdDeviation: fx.shadow.blur, result: 'sb' }), svgEl('feOffset', { in: 'sb', dx: rnd(dx), dy: rnd(dy), result: 'so' }));
+    tint('so', fx.shadow.color, 'shadow');
+    merge.appendChild(svgEl('feMergeNode', { in: 'shadow' }));
+  }
+  if (fx.glow) {
+    f.append(svgEl('feGaussianBlur', { in: 'SourceAlpha', stdDeviation: fx.glow.blur, result: 'gb' }));
+    tint('gb', fx.glow.color, 'glow');
+    merge.appendChild(svgEl('feMergeNode', { in: 'glow' }));
+  }
+  merge.appendChild(svgEl('feMergeNode', { in: 'SourceGraphic' }));
+  f.appendChild(merge);
+  return f;
 }
 
 // The export: a standalone SVG file of the drawing, without hidden items.
@@ -1717,8 +1903,8 @@ function removeItems(ids, list = D.items) {
 }
 // The paint of a result path from its source item. A path has round joins by default: a source with spiked corners keeps them.
 function paintOf(src) {
-  const o = { fill: src.fill, stroke: src.stroke, sw: src.sw, opacity: src.opacity };
-  for (const k of ['fill_op', 'stroke_op', 'align']) if (src[k] !== undefined) o[k] = src[k];
+  const o = JSON.parse(JSON.stringify({ fill: src.fill, stroke: src.stroke, sw: src.sw, opacity: src.opacity }));   // a gradient is an object: the result gets its own copy
+  for (const k of ['fill_op', 'stroke_op', 'align', 'fx']) if (src[k] !== undefined) o[k] = JSON.parse(JSON.stringify(src[k]));
   const j = CORNER_TYPES.includes(src.type) ? src.join || defaultJoin(src.type) : defaultJoin('path');
   if (j !== defaultJoin('path')) o.join = j;
   return o;
@@ -2477,7 +2663,7 @@ function buildCanvas() {
   defs.appendChild(pinShadow);
   art.appendChild(defs);
   artBg = svgEl('rect', { x: 0, y: 0, filter: 'url(#shadow)' });
-  gShapes = svgEl('g');
+  gShapes = svgEl('g', { class: 'shapes' });
   gGrid = svgEl('g', { 'pointer-events': 'none' });
   gridRect = svgEl('rect', { x: 0, y: 0, fill: 'url(#grid-pat)' });
   gGrid.appendChild(gridRect);
@@ -2528,25 +2714,50 @@ function layoutCanvas() {
   $('#zoom-val').textContent = (zoom >= ZOOM_ROUND_MIN ? Math.round(zoom * 100) : +(zoom * 100).toPrecision(2)) + '%';
 }
 
+// The element of each item is kept while the item and the zoom stay the same (M10): a render after a selection change or
+// a drag of other items does not build all gradients and filters again. id -> { key, el, fit }.
+let elCache = new Map();
 function renderShapes() {
   gShapes.replaceChildren(); shapeEls.clear();
-  renderList(D.items, gShapes, false);
+  const prev = elCache; elCache = new Map();   // items that went leave the cache
+  renderList(D.items, gShapes, false, prev);
+  fitTextDefs();
+}
+// The zoom changes the element only where the seam of an outside outline under a fill is (SEAM_PX in screen px).
+function cachedShapeEl(it, prev) {
+  const key = JSON.stringify(it) + (outlineAlign(it) === 'outside' && it.fill !== 'none' ? ' ' + spu() : ''), c = prev.get(it.id);
+  const entry = c && c.key === key ? c : { key, el: shapeEl(it), fit: false };
+  elCache.set(it.id, entry);
+  return entry.el;
+}
+// The box of a text comes from the browser (getBBox) and is known only when the text is on the screen. A text with a
+// gradient or an effect is built again with its true box, so that the gradient spans the text and the filter region holds it.
+function fitTextDefs() {
+  walkItems(it => {
+    const el = it.type === 'text' && (isGrad(it.fill) || isGrad(it.stroke) || it.fx) && shapeEls.get(it.id), c = elCache.get(it.id);
+    if (!el || !el.isConnected || !c || c.fit) return;
+    // A canvas that does not show (display none) has no layout: the box is empty. The next render tries again.
+    const bb = el.getBBox();
+    if (!el.getClientRects().length || (!bb.width && !bb.height)) return;
+    const ne = shapeEl(it, spu(), { x: bb.x, y: bb.y, w: bb.width, h: bb.height });
+    el.replaceWith(ne); shapeEls.set(it.id, ne); c.el = ne; c.fit = true;
+  });
 }
 // The items of one list into the element parent. A group is a g element with its items; a hidden group hides them, and a locked group locks them (lockedAbove). Only items (not groups) take clicks:
 // a click selects the item of the current level that contains the item (pickTarget).
-function renderList(list, parent, lockedAbove) {
+function renderList(list, parent, lockedAbove, prev) {
   for (const it of list) {
     if (it.hidden) continue;
     const locked = lockedAbove || !!it.locked;
     if (it.type === 'group') {
       const gg = svgEl('g', { 'data-gid': it.id });
-      renderList(it.items, gg, locked);
+      renderList(it.items, gg, locked, prev);
       parent.appendChild(gg);
       continue;
     }
     const g = svgEl('g', { 'data-id': it.id, transform: rotAttr(it) });
     if ((locked && !cmMode) || tool !== 'select') g.setAttribute('pointer-events', 'none');   // comment mode: a locked item can get a comment
-    const e = shapeEl(it);
+    const e = cachedShapeEl(it, prev);
     g.appendChild(e); shapeEls.set(it.id, e);
     // Thin or unfilled shapes get an invisible wide line, so that a click can hit them.
     if (it.type === 'line' || it.fill === 'none' || it.sw * spu() < HIT_STROKE_PX) {
@@ -2715,7 +2926,12 @@ function drawRulers() {
 }
 
 let selKey = '';   // the selection at the last render: a new selection ends rotate mode and resets the rotation center
+// During a drag on the canvas, the items show without their effects (M10): filters cost much render time, and each
+// frame of a drag paints the canvas again. The effects come back at the end of the drag.
+const FX_OFF_KINDS = ['move', 'resize', 'rotate', 'marquee', 'pan', 'pivot'];
+const setFxOff = on => { if (art) art.classList.toggle('fx-off', on); };
 function render() {
+  setFxOff(!!drag && FX_OFF_KINDS.includes(drag.kind));   // a cancel by Esc or a remote change ends with a render
   flagCache = null;   // the tree or a flag can have changed (undo, a remote change)
   normSel();
   const k = sel.join(' ');
@@ -2939,6 +3155,7 @@ const otherPointer = ev => drag && drag.pointerId !== undefined && ev.pointerId 
 
 function onMove(ev) {
   if (otherPointer(ev) || (drag && drag.kind === 'layer')) return;
+  if (drag && FX_OFF_KINDS.includes(drag.kind)) setFxOff(true);
   if (drag && drag.kind === 'pan') { scroll.scrollLeft = drag.sl - (ev.clientX - drag.cx); scroll.scrollTop = drag.st - (ev.clientY - drag.cy); return; }
   const p = toDoc(ev);
   if (draft) { hover = snapPoint(p); renderOverlay(); }
@@ -3038,6 +3255,7 @@ function onMove(ev) {
 function onUp(ev) {
   if (!drag || otherPointer(ev) || drag.kind === 'layer') return;
   const d = drag; drag = null;
+  setFxOff(false);
   snapLines = { x: [], y: [] };
   document.body.classList.remove('dragging');
   if (d.kind === 'marquee') { endMarquee(d, ev); return; }
@@ -3445,14 +3663,18 @@ function numField(label, value, onSet, opts = {}) {
   const inp = h('input', { type: 'number', value: String(value), step: opts.step || 'any', min: opts.min, max: opts.max, 'aria-label': label, disabled: readOnly });
   inp.addEventListener('change', () => {
     const v = Number(inp.value);
-    const ok = inp.value !== '' && Number.isFinite(v) && (!opts.int || Number.isInteger(v)) && (opts.min === undefined || v >= opts.min) && (opts.max === undefined || v <= opts.max);
+    const ok = inp.value !== '' && Number.isFinite(v) && (!opts.int || Number.isInteger(v)) && (opts.min === undefined || v >= opts.min) && (opts.max === undefined || v <= opts.max) && (opts.above === undefined || v > opts.above);
     inp.setAttribute('aria-invalid', String(!ok));
     if (ok) onSet(rnd(v));
   });
-  // A word joiner after a dash: a range such as (0–1) does not break over two lines.
-  return h('label', { class: 'fld' }, label.replace(/–/g, '–\u2060'), inp);
+  // A word joiner after a dash: a range such as (0–1) does not break over two lines. opts.text: a shorter visible label (the
+  // accessible name stays label: it is unique in the panel, and the focus comes back to it after a render).
+  return h('label', { class: 'fld' }, (opts.text || label).replace(/–/g, '–\u2060'), inp);
 }
-function colorField(label, value, onSet, allowNone) {
+// allowNone: undefined for "none", 'null' for null (the background), 'no' for a color that cannot be none (stops,
+// effects); such a color gets an alpha field in % (the color picker has no alpha). text: a shorter visible label, as in
+// numField; '' shows no label (the Paint control above has it).
+function colorField(label, value, onSet, allowNone, text) {
   const isNone = value === 'none' || value === null;
   const hex6 = v => /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(v) ? v.slice(0, 7) : (/^#[0-9a-fA-F]{3}$/.test(v) ? '#' + [...v.slice(1)].map(c => c + c).join('') : '#000000');
   // The color picker has no alpha. A new color from the picker keeps the alpha (#rrggbbaa) of the current color.
@@ -3464,18 +3686,31 @@ function colorField(label, value, onSet, allowNone) {
   pick.addEventListener('change', () => onSet(pick.value + alpha));
   txt.addEventListener('change', () => { const ok = COLOR_RE.test(txt.value); txt.setAttribute('aria-invalid', String(!ok)); if (ok) onSet(txt.value); });
   none.addEventListener('change', () => onSet(none.checked ? (allowNone === 'null' ? null : 'none') : (allowNone === 'null' ? '#ffffff' : INK)));
-  return h('div', { class: 'fld' }, label, h('div', { class: 'clr' }, pick, txt, h('label', {}, none, 'none')));
+  let extra = allowNone === 'no' ? null : h('label', {}, none, 'none');
+  if (allowNone === 'no') {
+    const ALPHA_MAX = 255, PCT = 100;   // alpha byte and percent
+    const al = h('input', { type: 'number', class: 'alpha', min: 0, max: PCT, step: 1, value: String(Math.round((alpha ? parseInt(alpha, 16) : ALPHA_MAX) / ALPHA_MAX * PCT)),
+      'aria-label': label + ' alpha (%)', title: 'Alpha (opacity of this color), 0 to 100 %', disabled: readOnly });
+    al.addEventListener('change', () => {
+      const v = Number(al.value), ok = al.value !== '' && Number.isInteger(v) && v >= 0 && v <= PCT;
+      al.setAttribute('aria-invalid', String(!ok));
+      if (ok) onSet(hex6(value) + (v === PCT ? '' : Math.round(v / PCT * ALPHA_MAX).toString(16).padStart(2, '0')));
+    });
+    extra = h('label', { class: 'alpha-l' }, al, '%');
+  }
+  return h('div', { class: 'fld' }, text === '' ? null : text || label, h('div', { class: 'clr' }, pick, txt, extra));
 }
 // A segmented control (as in Mini UI Designer). opts: [key, label, title].
 // The panel renders again after a change: the focus goes to the new pressed button, so the keyboard user keeps the place.
-function segField(label, value, opts, onSet) {
+// text: a shorter visible label, as in numField (the accessible name stays label).
+function segField(label, value, opts, onSet, text) {
   const press = k => {
     if (k === value) return;
     onSet(k);
     const b = document.querySelector('#pane-inspect .seg[aria-label="' + CSS.escape(label) + '"] button[data-v="' + CSS.escape(k) + '"]');
     if (b) b.focus();
   };
-  return h('div', { class: 'fld' }, label, h('span', { class: 'seg', role: 'group', 'aria-label': label },
+  return h('div', { class: 'fld' }, text || label, h('span', { class: 'seg', role: 'group', 'aria-label': label },
     ...opts.map(([k, l, t]) => h('button', { type: 'button', 'data-v': k, title: t, 'aria-pressed': String(k === value), disabled: readOnly, onclick: () => press(k) }, l))));
 }
 function selField(label, value, keys, onSet, labels) {
@@ -3493,6 +3728,7 @@ function setUnit(u) {
     for (const k of ['x', 'y', 'w', 'h', 'rx', 'x1', 'y1', 'x2', 'y2', 'size', 'sw']) if (typeof it[k] === 'number') it[k] = cv(it[k]);
     if (it.pts) it.pts = it.pts.map(([x, y]) => [cv(x), cv(y)]);
     if (it.rings) it.rings = it.rings.map(r => r.map(([x, y]) => [cv(x), cv(y)]));
+    if (it.fx) for (const e of Object.values(it.fx)) for (const k of ['dx', 'dy', 'blur']) if (typeof e[k] === 'number') e[k] = cv(e[k]);   // effect lengths (M10)
   });
   for (const axis of ['x', 'y']) D.guides[axis] = D.guides[axis].map(g => ({ ...g, pos: cv(g.pos) }));
   V.grid_px = rnd(fromPx(DEFAULT_GRID_PX, u) * UNITS[u]);   // a unit change sets a round grid step in the new unit
@@ -3627,10 +3863,11 @@ function renderInspect() {
         sel3('font', 'Font', Object.keys(FONTS)), sel3('weight', 'Weight', ['normal', 'bold']), sel3('anchor', 'Anchor', ['start', 'middle', 'end'])));
   }
 
+  // Paint first, then the effects, then the longer outline fields (U10: the effects are not at the end of a long panel).
   pane.append(h('div', { class: 'grp', text: 'Appearance' }),
-    h('div', { class: 'fgrid one' },
-      colorField('Fill', it.fill, v => setProp(id, 'fill', v)),
-      colorField('Stroke', it.stroke, v => setProp(id, 'stroke', v))),
+    h('div', { class: 'fgrid one' }, ...paintFields(it, 'fill', 'Fill'), ...paintFields(it, 'stroke', 'Stroke')));
+  pane.append(...fxFields(it));
+  pane.append(h('div', { class: 'grp', text: 'Opacity and outline' }),
     h('div', { class: 'fgrid ends' },
       numField('Stroke width (' + D.unit + ')', it.sw, v => setProp(id, 'sw', v), { min: 0, max: rnd(lim(STROKE_MAX_PX)) }),
       numField('Opacity (0–1)', it.opacity, v => setProp(id, 'opacity', v), { min: 0, max: 1, step: '0.05' }),
@@ -3649,6 +3886,150 @@ function renderInspect() {
   if (inNote && corners) pane.append(h('p', { class: 'hint', text: 'Corners:' + inNote }));
   if (corners && it.type !== 'text') pane.append(h('p', { class: 'hint', text: 'Round/Spiked: the joins of the outline (they show at corner radius 0). Corner radius: the shape. With the outline inside, a round join cannot round the outer corner: use the corner radius.' }));
   pane.append(h('div', { class: 'grp', text: 'Actions' }), arrangeActs());
+}
+
+// The paint of the fill or the outline (M10): a Paint control (Color, Linear, Radial) with the visible label "Fill" or
+// "Stroke", and the editor of that paint below it (no second label).
+function paintFields(it, k, label) {
+  const id = it.id, p = it[k], kind = isGrad(p) ? p.type : 'color';
+  const seg = segField(label + ' paint', kind, [['color', 'Color', 'A plain color, or none'], ['linear', 'Linear', 'A linear gradient'],
+    ['radial', 'Radial', 'A radial gradient: an ellipse in the box of the item']], v => setPaintKind(id, k, v), label);
+  return [seg, kind === 'color' ? colorField(label, p, v => setProp(id, k, v), undefined, '') : gradientFields(it, k, label)];
+}
+// The parts [r, g, b, a] (0 to 255) of a hex color, and back. The alpha of a color without alpha is 255.
+function rgba(c) {
+  const x = c.length === 4 ? [...c.slice(1)].map(d => d + d).join('') : c.slice(1);
+  return [0, 2, 4, 6].map(i => i < x.length ? parseInt(x.slice(i, i + 2), 16) : 255);
+}
+const hexOf = q => '#' + q.slice(0, q[3] === 255 ? 3 : 4).map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+// The color of a gradient at position t: the stops with linear interpolation, as SVG draws them (sRGB, alpha too).
+function colorAt(stops, t) {
+  if (t <= stops[0].at) return stops[0].color;
+  for (let i = 0; i + 1 < stops.length; i++) {
+    const a = stops[i], b = stops[i + 1];
+    if (t <= b.at) { const f = b.at > a.at ? (t - a.at) / (b.at - a.at) : 1, p = rgba(a.color), q = rgba(b.color); return hexOf(p.map((v, j) => v + (q[j] - v) * f)); }
+  }
+  return stops[stops.length - 1].color;
+}
+// A new paint kind. A gradient starts with the current color and the same color at 0 % alpha (or keeps its stops);
+// a color takes the first stop. On a line, a linear gradient starts along the line.
+function setPaintKind(id, k, kind) {
+  change(() => {
+    const x = byId(id); if (!x) return;
+    const p = x[k], first = isGrad(p) ? p.stops[0].color : p !== 'none' ? p : k === 'fill' ? SHAPE_FILL : INK;   // no paint: the color of a new shape
+    const clear = hexOf([...rgba(first).slice(0, 3), 0]);
+    const stops = isGrad(p) ? p.stops : [{ at: 0, color: first }, { at: 1, color: clear }];
+    const angle = x.type === 'line' ? normDeg(Math.atan2(x.y2 - x.y1, x.x2 - x.x1) / RAD_PER_DEG) : 0;
+    if (kind === 'color') x[k] = first;
+    else if (kind === 'linear') x[k] = { type: 'linear', angle, stops };
+    else x[k] = { type: 'radial', ...DEFAULT_RADIAL, stops };
+    if (k === 'stroke' && !x.sw) x.sw = fromPx(DEFAULT_SW_PX);   // as a stroke color on a 0 px outline
+  });
+}
+// A CSS image of a gradient as it shows on a box with the given aspect (the preview). The SVG angle counts from +x
+// clockwise; the CSS angle counts from the top clockwise, so it is 90° more.
+function cssGradient(g) {
+  const list = g.stops.map(st => st.color + ' ' + rnd(st.at * 100) + '%').join(', ');
+  return g.type === 'linear' ? 'linear-gradient(' + rnd(g.angle + HALF_TURN_DEG / 2) + 'deg, ' + list + ')'
+    : 'radial-gradient(' + rnd(g.r * 100) + '% ' + rnd(g.r * 100) + '% at ' + rnd(g.cx * 100) + '% ' + rnd(g.cy * 100) + '%, ' + list + ')';
+}
+// The gradient editor: a preview (the gradient on a square, with the angle or the center) and the stop bar, the angle
+// (linear) or the center and radius (radial), and the list of the color stops. Each stop: color, alpha, position (0 to 1)
+// and Delete. A gradient keeps STOPS_MIN to STOPS_MAX stops.
+function gradientFields(it, k, label) {
+  const id = it.id, g = it[k], n = g.stops.length, out = h('div', { class: 'grad', role: 'group', 'aria-label': label + ' gradient' });
+  const edit = fn => change(() => { const x = byId(id); if (x && isGrad(x[k])) fn(x[k]); });
+  const focus = (...names) => {   // the first of the names that is an enabled control
+    for (const name of names) {
+      const e = [...document.querySelectorAll('#pane-inspect [aria-label]')].find(el => el.getAttribute('aria-label') === name && !el.disabled);
+      if (e) { e.focus(); return; }
+    }
+  };
+  const prev = h('div', { class: 'grad-prev checker', 'aria-hidden': 'true' }, h('div', {}));
+  prev.firstChild.style.backgroundImage = cssGradient(g);
+  const bar = h('div', { class: 'grad-bar checker', 'aria-hidden': 'true' }, h('div', {}));
+  bar.firstChild.style.backgroundImage = 'linear-gradient(to right, ' + g.stops.map(st => st.color + ' ' + rnd(st.at * 100) + '%').join(', ') + ')';
+  out.append(h('div', { class: 'grad-top' }, prev, h('div', { class: 'grad-side' }, bar, h('p', { class: 'hint', text: 'Stops: 0 left, 1 right.' }))));
+  const geo = h('div', { class: g.type === 'linear' ? 'fgrid one' : 'fgrid ends' });
+  if (g.type === 'linear') {
+    const f = numField(label + ' angle (°)', uiDeg(g.angle), v => edit(q => { q.angle = normDeg(-v); }), { min: -FULL_TURN_DEG, max: FULL_TURN_DEG, text: 'Angle (°)' });
+    f.title = 'Counter-clockwise, as the rotation. 0°: from left to right. The gradient turns with the item.';
+    geo.append(f);
+    out.append(geo, h('p', { class: 'hint ang', text: '0° → right, counter-clockwise.' }));
+  } else {
+    geo.append(numField(label + ' center X (0–1)', g.cx, v => edit(q => { q.cx = v; }), { min: 0, max: 1, step: '0.05', text: 'Center X (0–1)' }),
+      numField(label + ' center Y (0–1)', g.cy, v => edit(q => { q.cy = v; }), { min: 0, max: 1, step: '0.05', text: 'Center Y (0–1)' }));
+    const f = numField(label + ' radius', g.r, v => edit(q => { q.r = v; }), { min: GRAD_R_MIN, max: GRAD_R_MAX, step: '0.05', text: 'Radius (box)' });
+    f.title = 'In parts of the box: 0.5 reaches the edges of the box.';
+    geo.append(f);
+    out.append(geo);
+  }
+  g.stops.forEach((st, i) => {
+    const name = label + ' stop ' + (i + 1);
+    const pos = numField(name + ' position', st.at, v => {
+      let to = 0;
+      edit(q => { const s0 = q.stops[i]; s0.at = v; q.stops.sort((a, b) => a.at - b.at); to = q.stops.indexOf(s0); });
+      focus(label + ' stop ' + (to + 1) + ' position');   // the stop list is sorted: the focus follows the stop
+    }, { min: 0, max: 1, step: '0.05', text: 'At (0–1)' });
+    // After a delete, the focus goes to the Delete of the stop in the same place; at STOPS_MIN stops, Delete is off: then to Add stop.
+    const del = h('button', { type: 'button', class: 'btn sm', 'aria-label': name + ': delete', title: n <= STOPS_MIN ? 'A gradient needs ' + STOPS_MIN + ' stops' : 'Delete this stop',
+      disabled: readOnly || n <= STOPS_MIN, onclick: () => { edit(q => { q.stops.splice(i, 1); }); focus(label + ' stop ' + Math.min(i + 1, n - 1) + ': delete', label + ': add stop'); } }, '×');
+    out.append(h('div', { class: 'stop-row' }, colorField(name, st.color, v => edit(q => { q.stops[i].color = v; }), 'no', 'Stop ' + (i + 1)), h('div', { class: 'stop-pos' }, pos, del)));
+  });
+  // A new stop goes into the middle of the largest gap, with the color of the gradient at that place: the look stays.
+  // At STOPS_MAX stops, Add stop is off: the focus goes to the color of the new stop.
+  const add = () => {
+    let at = 0;
+    edit(q => {
+      let best = 0, gap = -1;
+      for (let i = 0; i + 1 < q.stops.length; i++) { const d = q.stops[i + 1].at - q.stops[i].at; if (d > gap) { gap = d; best = i; } }
+      at = best + 1;
+      const t = rnd((q.stops[best].at + q.stops[best + 1].at) / 2);
+      q.stops.splice(best + 1, 0, { at: t, color: colorAt(q.stops, t) });
+    });
+    focus(label + ': add stop', label + ' stop ' + (at + 1) + ' hex');
+  };
+  out.append(h('button', { type: 'button', class: 'btn sm', 'aria-label': label + ': add stop', title: n >= STOPS_MAX ? 'At most ' + STOPS_MAX + ' stops' : 'Add a stop in the largest gap',
+    disabled: readOnly || n >= STOPS_MAX, onclick: add }, '+ Add stop'));
+  return out;
+}
+// The page box that the effects of an item reach (M10): the visible box, larger by the reach of the blur and the offset.
+function fxReachBox(it) {
+  const b = worldBox(it), fx = it.fx, line = it.stroke === 'none' ? 0 : it.sw;
+  let x0 = b.x - line, y0 = b.y - line, x1 = b.x + b.w + line, y1 = b.y + b.h + line;
+  const grow = (r, dx = 0, dy = 0) => { x0 = Math.min(x0, b.x - line - r + dx); y0 = Math.min(y0, b.y - line - r + dy); x1 = Math.max(x1, b.x + b.w + line + r + dx); y1 = Math.max(y1, b.y + b.h + line + r + dy); };
+  if (fx.glow) grow(FX_REACH * fx.glow.blur);
+  if (fx.shadow) grow(FX_REACH * fx.shadow.blur, fx.shadow.dx, fx.shadow.dy);
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+// Effects (M10): Glow and Shadow, each with a toggle and its fields. Lengths are in the drawing unit.
+function fxFields(it) {
+  const id = it.id, fx = it.fx || {}, u = D.unit, B = rnd(lim(FX_BLUR_MAX_PX)), M = rnd(lim(FX_OFFSET_MAX_PX));
+  const toggle = (name, text, title, def) => {
+    const cb = h('input', { type: 'checkbox', checked: !!fx[name], disabled: readOnly, 'aria-label': text });
+    cb.addEventListener('change', () => change(() => {
+      const x = byId(id); if (!x) return;
+      if (cb.checked) x.fx = { ...(x.fx || {}), [name]: def() };
+      else if (x.fx) { delete x.fx[name]; if (!Object.keys(x.fx).length) delete x.fx; }
+    }));
+    return h('label', { title }, cb, text);
+  };
+  const set = (name, k) => v => change(() => { const x = byId(id); if (x && x.fx && x.fx[name]) x.fx[name][k] = v; });
+  const out = [h('div', { class: 'grp', text: 'Effects' }),
+    h('div', { class: 'clr fx-toggles' }, toggle('glow', 'Glow', 'A soft colored light around the item', defaultGlow), toggle('shadow', 'Shadow', 'A drop shadow below the item', defaultShadow))];
+  // The color fields fill the width of the panel: the hex and alpha fields stay readable in a narrow panel.
+  if (fx.glow) out.push(h('div', { class: 'fgrid one' }, colorField('Glow', fx.glow.color, set('glow', 'color'), 'no', 'Glow color')),
+    h('div', { class: 'fgrid ends' }, numField('Glow blur (' + u + ')', fx.glow.blur, set('glow', 'blur'), { min: 0, max: B })));
+  if (fx.shadow) out.push(h('div', { class: 'fgrid one' }, colorField('Shadow', fx.shadow.color, set('shadow', 'color'), 'no', 'Shadow color')),
+    h('div', { class: 'fgrid ends' },
+      numField('Shadow X (' + u + ')', fx.shadow.dx, set('shadow', 'dx'), { min: -M, max: M }), numField('Shadow Y (' + u + ')', fx.shadow.dy, set('shadow', 'dy'), { min: -M, max: M }),
+      numField('Shadow blur (' + u + ')', fx.shadow.blur, set('shadow', 'blur'), { min: 0, max: B })));
+  if (fx.glow || fx.shadow) {
+    out.push(h('p', { class: 'hint', text: 'Blur: the standard deviation of the blur; the effect reaches about ' + FX_REACH + ' times as far (at most ' + B + ' ' + u + '). The shadow offset stays on the page axes when the item turns. Some SVG programs do not show filters.' }));
+    const r = fxReachBox(it);
+    if (r.x < 0 || r.y < 0 || r.x + r.w > D.w || r.y + r.h > D.h) out.push(h('p', { class: 'hint warn', 'data-fx-edge': '', text: 'The effect goes past the page edge: the export cuts it at the page.' }));
+  }
+  return out;
 }
 
 // One group (M9): name, geometry, Rotate by. A group has no fill and outline of its own; the swatches color all its items.
@@ -4419,7 +4800,7 @@ async function start() {
   try {
     const schema = await store.get(SCHEMA_PATH);
     if (schema !== null) {
-      schemaWritten = schema && schema.version === SCHEMA_VERSION;   // a version 1 or 2 project gets version 3 at the first save
+      schemaWritten = schema && schema.version === SCHEMA_VERSION;   // a project of an older version gets the current version at the first save
       const v = schema && schema.version;
       if (!Number.isInteger(v) || v < 1 || v > SCHEMA_VERSION) {
         readOnly = true;

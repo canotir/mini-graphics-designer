@@ -245,7 +245,7 @@ class Outline(PageTest):
         self.put("{id: 'l', type: 'line', x1: 100, y1: 100, x2: 300, y2: 100, fill: 'none', stroke: '#000000', sw: 4, opacity: 1}",
                  "{id: 'e', type: 'ellipse', x: 100, y: 300, w: 100, h: 100, fill: '#000000', stroke: '#ff0000', sw: 4, opacity: 1}")
         self.js("sel = ['l']; render()")
-        self.assertEqual(self.page.locator('#pane-inspect .seg').count(), 0)
+        self.assertEqual(self.page.locator('#pane-inspect .seg:not([aria-label$=" paint"])').count(), 0)   # the Paint controls (M10) apply to all types
         self.js("sel = ['e']; render()")
         self.assertEqual(self.page.locator('#pane-inspect .seg[aria-label="Outline position"]').count(), 1)
         self.assertEqual(self.page.locator('#pane-inspect .seg[aria-label="Corners"]').count(), 0)
