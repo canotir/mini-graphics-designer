@@ -22,7 +22,9 @@ Approved by the owner on 2026-12-05.
   - M7: comments for Claude (as in the other mini-* pages).
   - M8: union, intersection, front minus back, back minus front, convex hull, close path (own implementation, no library).
   - M9: groups: nested groups, Ctrl+G and Ctrl+Shift+G, a Layers tree, double-click to go into a group; a group moves, resizes and turns as one unit.
-- **Out of scope:** the skill `/mini-graphics` (a later milestone), Claude changesets, several drawings, Bézier curves with editable handles, gradients, SVG import.
+  - M10: gradients and effects: linear and radial gradients for fill and outline, with an editor for the color stops; glow and drop shadow (SVG filters); the same on the canvas and in the export.
+  - Then: one example drawing that shows all features; it is the built-in sample and the source of the screenshots in this README.
+- **Out of scope:** the skill `/mini-graphics` (a later milestone), Claude changesets, several drawings, Bézier curves with editable handles, SVG import.
 
 ## Use
 
