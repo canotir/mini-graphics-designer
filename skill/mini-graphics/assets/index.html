@@ -102,6 +102,10 @@
   .layer .row-btn { flex: 1; text-align: left; border: 0; background: none; padding: 3px 6px; min-height: 26px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; gap: 6px; align-items: center; }
   .layer .row-btn { touch-action: none; }   /* a touch drag on a row moves the layer; it does not scroll the list */
   .layer .row-btn .lt { color: var(--ed-muted); }
+  .layer .indent { flex: none; }
+  .layer:focus-visible { outline: 2px solid var(--ed-accent); outline-offset: -2px; }   /* as in Mini UI Designer */
+  .layer-rename { width: 100%; height: 26px; border: 1px solid var(--ed-line); border-radius: 6px; padding: 0 6px; background: var(--ed-input); font-size: 12px; }
+  .layer .twisty { flex: none; width: 18px; height: 24px; border: 0; background: none; color: var(--ed-muted); font-size: 11px; padding: 0; }   /* as in Mini UI Designer */
   .layer.is-hidden .row-btn { opacity: .45; }
   .lyr { border: 0; background: none; width: 0; height: 24px; padding: 0; overflow: hidden; display: grid; place-items: center; color: var(--ed-muted); }
   .layer:hover .lyr, .layer:focus-within .lyr, .lyr[aria-pressed="true"] { width: 26px; }
@@ -143,6 +147,12 @@
   #art .cm-area { fill: var(--ed-pin); stroke: var(--ed-pin); }
   #mode-banner { position: absolute; z-index: 5; left: 50%; transform: translateX(-50%); top: calc(var(--ruler) + 8px); background: var(--ed-text); color: var(--ed-panel);
     font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 14px; box-shadow: 0 2px 8px rgba(0,0,0,.2); pointer-events: none; white-space: nowrap; }
+  /* The level cue (M9): the group that the user went into. Top left of the canvas; the comment mode banner is in the middle. */
+  #level-bar { position: absolute; z-index: 5; left: calc(var(--ruler) + 8px); top: calc(var(--ruler) + 8px); display: flex; gap: 8px; align-items: center;
+    background: var(--ed-accent-bg); color: var(--ed-accent); border: 1px solid var(--ed-accent); font-size: 12px; font-weight: 600; padding: 2px 4px 2px 10px; border-radius: 14px; max-width: 60%; }
+  #level-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .layer.is-entered .row-btn { box-shadow: inset 0 0 0 1px var(--ed-accent); border-radius: 4px; }   /* the row of the entered group */
+  .lyr.inherited { width: 26px; opacity: .45; }   /* locked or hidden by a group around the item */
   #problems { list-style: none; margin: 0; padding: 0; }
   #problems li { padding: 6px 8px; color: var(--ed-err); border-left: 2px solid var(--ed-err); margin: 0 0 6px; background: var(--ed-err-bg); font-size: 12px; line-height: 1.45; word-break: break-word; }
 
@@ -334,6 +344,7 @@
       <div class="ruler-corner" id="ruler-unit" aria-hidden="true">px</div>
       <div class="ed-scroll" id="scroll"><div id="stage"></div></div>
       <div id="mode-banner" role="status" hidden></div>
+      <div id="level-bar" role="status" hidden></div>
     </div>
   </section>
   <div class="ed-split" id="split-right" data-side="right" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the right bar"
@@ -370,7 +381,9 @@
 // ================================================================ constants
 
 const APP_VERSION = '0.1.0-dev';
-const SCHEMA_VERSION = 2;                 // data model version of meta/schema. The page also reads version 1 (all px).
+const SCHEMA_VERSION = 3;                 // data model version of meta/schema. The page also reads versions 1 (all px) and 2 (no groups).
+// Version 3 (M9): groups. A page of version 2 does not know groups and would drop them with all their items at its next
+// save; with version 3 in meta/schema, such a page opens read-only.
 const DOC_PATH = 'gfx/drawing';
 const SCHEMA_PATH = 'meta/schema';
 const NS = 'http://www.w3.org/2000/svg';
@@ -395,7 +408,8 @@ const PAPER_TOL_MM = 0.5;                 // tolerance: a size matches a paper s
 const RATIO_LABELS = { free: 'Free', '1:1': '1:1', '4:3': '4:3', '3:2': '3:2', '16:9': '16:9', 'A': '√2 (A series)' };
 // Paper sizes, portrait: [unit, width, height, ratio]. Sources: ISO 216 (A series), ANSI (Letter).
 const PAPERS = { A3: ['mm', 297, 420, 'A'], A4: ['mm', 210, 297, 'A'], A5: ['mm', 148, 210, 'A'], Letter: ['in', 8.5, 11, 'free'] };
-const ITEMS_MAX = 5000;
+const ITEMS_MAX = 5000;                   // all items of the tree: groups and their children count too
+const GROUP_DEPTH_MAX = 8;                // groups in groups: at most this many levels. A deep tree is hard to use in the Layers list, and the recursion stays small
 const POINTS_MAX = 2000;
 const SIDES_MIN = 3, SIDES_MAX = 64;      // sides of a regular polygon
 const DEFAULT_SIDES = 6;                  // sides of a new polygon
@@ -417,6 +431,10 @@ const HIT_STROKE_PX = 12;                 // screen width of the invisible hit l
 const CLOSE_DIST_PX = 8;                  // screen distance to the first point that closes a path
 const CLICK_SIZE_PX = 3;                  // a drag smaller than this is a click
 const LAYER_DRAG_PX = 4;                  // vertical travel before a press on a layer row becomes a drag (as in Mini UI Designer)
+const LAYER_INTO_FROM = 0.3, LAYER_INTO_TO = 0.7;   // a drop on this middle part of a group row goes into the group (as in Mini UI Designer)
+const LAYER_ROW_HALF = 0.5;               // a drop on the upper half of a row goes in front of it, on the lower half behind it
+const DROP_FRAME_PX = 2;                  // the frame of a drop into a group row (as in Mini UI Designer; the color is --ed-pin there too)
+const LAYER_INDENT_PX = 14;               // indent of each level in the Layers tree (as in Mini UI Designer)
 const DEFAULT_BOX_PX = 100;               // size of a shape made with a click
 const DEFAULT_W_PX = 800, DEFAULT_H_PX = 600;  // size of a new drawing
 const DEFAULT_TEXT_PX = 24;               // font size of new text
@@ -441,7 +459,8 @@ const PICKER_COLS = 2;                    // columns of the tool picker (CSS .pi
 const RULER_TEXT_GAP_PX = 2;              // label distance from its tick
 const LABEL_GROW = 2.5;                   // 1, 2, 5 steps: 2.5 times a step is always at least the next step
 const TICK_EPS = 1e-6;                    // float tolerance: a tick value is a multiple of the label step
-const DASH_PX = 4;                        // dash length of the frame of several items in rotate mode
+const DASH_PX = 4;                        // dash length of the frame of several items in rotate mode, and of the frame of the entered group
+const ENTERED_FRAME_OPACITY = 0.5;        // the frame of the group that the user went into is faint: it shows the level, not a selection
 const GUIDE_HIT_PX = 6;                   // screen width of the invisible hit line of a guide
 const SEL_COLOR = '#1660e8';              // selection frame, handles and hover outline (--ed-sel of Mini UI Designer)
 const SEL_FRAME_PX = 2;                   // screen width of the selection frame of one item
@@ -460,6 +479,7 @@ const GUIDE_HL_PX = 3;                    // screen width of a guide whose row i
 const MARQUEE_MIN_PX = 3;                 // a smaller frame drag is a click on the background
 const MENU_GAP_PX = 4;                    // space between a toolbar button and its menu
 const GUIDE_TIP_OFFSET_PX = 12;           // the value tip is this far right and down from the pointer
+const GEO_SHOW_DIGITS = 8;                // significant digits of the geometry fields of a group: the float noise of its box (from turned items) goes, and the step stays far below a screen px
 const SHOW_DIGITS = 4;                    // significant digits of sizes in labels and tips (data keeps SIG_DIGITS)
 const shown = v => +v.toPrecision(SHOW_DIGITS);
 const SEL_LABEL_WEIGHT = 600;             // font weight of the size label, as in Mini UI Designer
@@ -509,7 +529,7 @@ const AREA_FRAME_PX = 2;                  // screen width of the frame of a comm
 const AREA_FILL_OPACITY = 0.08;           // tint in the frame of a comment area, as in Mini UI Designer
 const ZOOMS = [0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
 const FONTS = { sans: 'system-ui, sans-serif', serif: 'Georgia, serif', mono: 'ui-monospace, monospace' };
-const TYPES = ['rect', 'ellipse', 'triangle', 'polygon', 'line', 'path', 'text'];
+const TYPES = ['rect', 'ellipse', 'triangle', 'polygon', 'line', 'path', 'text', 'group'];
 const ALIGNS = ['center', 'inside', 'outside'];   // outline position on closed shapes; center is the SVG stroke (left out of the data)
 const JOINS = ['round', 'miter'];         // corners of the outline (the UI calls miter "spiked")
 const CORNER_TYPES = ['rect', 'triangle', 'polygon', 'path', 'text'];   // types with corners: ellipses and lines have no join
@@ -547,9 +567,10 @@ const ICONS = {
   redo: 'M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3',
   eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 110 6 3 3 0 010-6z',
   lock: 'M6 11h12v9H6zM9 11V8a3 3 0 016 0v3',
+  group: 'M3 3h7v7H3zM14 14h7v7h-7zM12 6.5h5.5V12M12 17.5H6.5V12',
 };
 const TOOLS = [
-  { id: 'select', label: 'Select', key: 'V', hint: 'Click: select. Shift+click: add to the selection. Drag: move. Handles: resize (a turned item does not snap). Click the selection again: rotate (round handles; drag ⊕ to move the center).' },
+  { id: 'select', label: 'Select', key: 'V', hint: 'Click: select. Shift+click: add to the selection. Drag: move. Handles: resize (a turned item does not snap). Click the selection again: rotate (round handles; drag ⊕ to move the center). Double-click a group: go into it; Esc or a click on an empty part: go back.' },
   { id: 'rect', label: 'Rectangle', key: 'R', hint: 'Drag a box. Click: a 100 px square.' },
   { id: 'ellipse', label: 'Ellipse', key: 'E', hint: 'Drag a box. Click: a 100 px circle.' },
   { id: 'triangle', label: 'Triangle', key: 'Y', hint: 'Drag a box: the tip is at the top center. Click: a ' + DEFAULT_BOX_PX + ' px triangle (in px; a round value in other units).' },
@@ -649,11 +670,63 @@ function cleanDrawing(raw) {
   for (const k of Object.keys(raw)) if (!['unit', 'ratio', 'w', 'h', 'bg', 'guides', 'view', 'items', 'rev', 'by', 'at'].includes(k)) problems.push('Drawing: unknown field "' + k + '".');
   const items = Array.isArray(raw.items) ? raw.items : [];
   if (raw.items !== undefined && !Array.isArray(raw.items)) problems.push('Drawing: items must be an array.');
-  const seen = new Set();
+  const seen = new Set(), count = { n: 0, over: false };   // ids of the whole tree are unique; ITEMS_MAX counts all items of the tree
   out.guides = cleanGuides(raw.guides, out.unit, problems);
-  items.slice(0, ITEMS_MAX).forEach((it, i) => { const c = cleanItem(it, i, seen, problems, out.unit); if (c) out.items.push(c); });
-  if (items.length > ITEMS_MAX) problems.push('Drawing: more than ' + ITEMS_MAX + ' items. The rest is left out.');
+  out.items = cleanItems(items, '', seen, problems, out.unit, 0, count);
+  if (count.over) problems.push('Drawing: more than ' + ITEMS_MAX + ' items. The rest is left out.');
   return { drawing: out, view, problems };
+}
+
+// The items of the drawing or of a group, in stack order (first = back). prefix: the place of the list in the tree
+// for the problem text ("Item 3.2" is the second item in item 3). depth: the number of groups around the list.
+function cleanItems(list, prefix, seen, problems, unit, depth, count) {
+  const out = [];
+  list.forEach((it, i) => {
+    if (count.n >= ITEMS_MAX) { count.over = true; return; }
+    count.n++;
+    const c = cleanItem(it, 'Item ' + prefix + (i + 1), seen, problems, unit, depth, count);
+    if (Array.isArray(c)) out.push(...c); else if (c) out.push(c);
+  });
+  return out;
+}
+// A group (M9): name, hidden, locked and its items. It has no geometry and no paint. A group deeper than
+// GROUP_DEPTH_MAX is left out, with all groups in it, and their items go into its place (the drawing keeps them).
+// An empty group is left out.
+function cleanGroup(it, where, seen, problems, unit, depth, count) {
+  const sub = where.slice('Item '.length) + '.';
+  if (!Array.isArray(it.items)) { problems.push(where + ' (' + it.id + '): items must be a list. The group is left out.'); return null; }
+  if (depth >= GROUP_DEPTH_MAX) {
+    problems.push(where + ' (' + it.id + '): more than ' + GROUP_DEPTH_MAX + ' levels of groups. This group and the groups in it are left out; their items stay.');
+    return flattenDeep(it.items, where, seen, problems, unit, count);
+  }
+  const o = { id: it.id, type: 'group' };
+  if (typeof it.name === 'string' && it.name.length <= NAME_MAX_CHARS) { if (it.name) o.name = it.name; } else if (it.name !== undefined) problems.push(where + ': name left out.');
+  for (const k of ['hidden', 'locked']) {
+    if (it[k] === true) o[k] = true;
+    else if (it[k] !== undefined && it[k] !== false) problems.push(where + ': ' + k + ' must be true or false.');
+  }
+  for (const k of Object.keys(it)) if (!GROUP_KEYS.includes(k)) problems.push(where + ' (' + it.id + '): unknown field "' + k + '".');
+  o.items = cleanItems(it.items, sub, seen, problems, unit, depth + 1, count);
+  if (!o.items.length) { problems.push(where + ' (' + it.id + '): the group has no items. It is left out.'); return null; }
+  return o;
+}
+// The items in a group that is too deep, without groups: each group in it goes, and its items go into its place.
+// An explicit stack, not recursion: untrusted data can have thousands of levels. The work stops at ITEMS_MAX (count
+// counts each item and each group that it looks at).
+function flattenDeep(list, where, seen, problems, unit, count) {
+  const out = [], stack = [{ list, i: 0 }];
+  let n = 0;
+  while (stack.length) {
+    const top = stack[stack.length - 1];
+    if (top.i >= top.list.length) { stack.pop(); continue; }
+    if (count.n >= ITEMS_MAX) { count.over = true; break; }
+    count.n++;
+    const it = top.list[top.i++];
+    if (isObj(it) && it.type === 'group' && Array.isArray(it.items)) { stack.push({ list: it.items, i: 0 }); continue; }
+    const c = cleanItem(it, where + ', item ' + (++n) + ' in it', seen, problems, unit, GROUP_DEPTH_MAX, count);   // not a group with a list: no recursion
+    if (c) out.push(c);
+  }
+  return out;
 }
 
 // Guides: { x: [{ pos, color }], y: [...] }. x: vertical lines at pos from the left; y: horizontal lines from the top.
@@ -703,15 +776,18 @@ const ITEM_KEYS = {
   common: ['id', 'type', 'name', 'hidden', 'locked', 'fill', 'stroke', 'sw', 'opacity', 'fill_op', 'stroke_op', 'align', 'join', 'rot'],
   rect: ['x', 'y', 'w', 'h', 'rx'], ellipse: ['x', 'y', 'w', 'h'], triangle: ['x', 'y', 'w', 'h', 'rx'], polygon: ['x', 'y', 'w', 'h', 'n', 'rx'], line: ['x1', 'y1', 'x2', 'y2'],
   path: ['pts', 'closed', 'smooth', 'rx', 'rings'], text: ['x', 'y', 'text', 'size', 'font', 'weight', 'anchor'],
+  group: ['items'],
 };
+// A group (M9) has no geometry and no paint of its own: of the common fields it has only these.
+const GROUP_KEYS = ['id', 'type', 'name', 'hidden', 'locked', ...ITEM_KEYS.group];
 
-function cleanItem(it, i, seen, problems, unit) {
-  const where = 'Item ' + (i + 1);
+function cleanItem(it, where, seen, problems, unit, depth = 0, count = { n: 0, over: false }) {
   if (!it || typeof it !== 'object' || Array.isArray(it)) { problems.push(where + ': not an object.'); return null; }
   if (typeof it.id !== 'string' || !ID_RE.test(it.id)) { problems.push(where + ': bad id.'); return null; }
   if (seen.has(it.id)) { problems.push(where + ': the id "' + it.id + '" is used two times.'); return null; }
   seen.add(it.id);
   if (!TYPES.includes(it.type)) { problems.push(where + ' (' + it.id + '): unknown type.'); return null; }
+  if (it.type === 'group') return cleanGroup(it, where, seen, problems, unit, depth, count);
   const o = { id: it.id, type: it.type };
   const bad = msg => { problems.push(where + ' (' + it.id + '): ' + msg); return null; };
   const C = lim(COORD_MAX_PX, unit) * (1 + LIMIT_TOL);
@@ -887,6 +963,10 @@ function bboxOf(it) {
       try { if (el) { const b = el.getBBox(); return { x: b.x, y: b.y, w: b.width, h: b.height }; } } catch (e) { /* not rendered */ }
       return { x: it.x, y: it.y - it.size, w: it.size, h: it.size };
     }
+    case 'group': {   // a group has no rot: its box is the union of what its visible items show (all items when all are hidden)
+      const vis = it.items.filter(c => !c.hidden);
+      return unionBox((vis.length ? vis : it.items).map(worldBox)) || { x: 0, y: 0, w: 0, h: 0 };
+    }
   }
   return { x: 0, y: 0, w: 0, h: 0 };
 }
@@ -954,6 +1034,7 @@ function moveItem(it, dx, dy) {
       it.pts = it.pts.map(f); if (it.rings) it.rings = it.rings.map(r => r.map(f));
       break;
     }
+    case 'group': for (const c of it.items) moveItem(c, dx, dy); break;
   }
 }
 // Maps the geometry of orig from box ob to box nb (nb can be flipped: w or h below 0).
@@ -972,7 +1053,40 @@ function scaleItem(it, orig, ob, nb) {
       if (orig.rings) it.rings = orig.rings.map(r => r.map(([x, y]) => [fx(x), fy(y)]));
       if (it.smooth) fitCurveBox(it, bboxOf(orig), fx, fy);
       break;
+    case 'group':
+      // All items scale in the box of the group. Text keeps its size: its anchor point follows the box (as text in a
+      // multi-selection). A turned item: see scaleTurned.
+      it.items.forEach((c, i) => {
+        const o = orig.items[i];
+        if (c.type === 'text') { c.x = fx(o.x); c.y = fy(o.y); flipRot(c, o, sx, sy); }
+        else if (o.rot) scaleTurned(c, o, sx, sy, fx, fy);
+        else scaleItem(c, o, ob, nb);
+      });
+      break;
   }
+}
+// A one-axis flip mirrors the angle of a turned item (text or a box type in a group).
+function flipRot(it, orig, sx, sy) { if (orig.rot) { const a = sx * sy < 0 ? normDeg(-orig.rot) : orig.rot; if (a) it.rot = a; else delete it.rot; } }   // from orig: a drag sets it again at each move
+// A turned box type in a group that scales by sx, sy: its center follows the box, and each of its own sides scales by
+// the length that the scale gives to the direction of that side: w' = w·√((sx·cos θ)² + (sy·sin θ)²), h' = h·√((sx·sin θ)² + (sy·cos θ)²).
+// This is exact for turns of 0°, 90°, 180° and 270° and for the same scale on both axes. At other angles the true
+// result is a skewed shape, which an item cannot show: the item keeps its angle and gets the nearest sizes.
+function scaleTurned(it, orig, sx, sy, fx, fy) {
+  const a = orig.rot * RAD_PER_DEG, c = Math.cos(a), s = Math.sin(a);
+  const w = rnd(orig.w * Math.hypot(sx * c, sy * s)), hh = rnd(orig.h * Math.hypot(sx * s, sy * c));
+  const ncx = fx(orig.x + orig.w / 2), ncy = fy(orig.y + orig.h / 2);
+  it.x = rnd(ncx - w / 2); it.y = rnd(ncy - hh / 2); it.w = w; it.h = hh;
+  flipRot(it, orig, sx, sy);
+}
+// Turns an item by deg (clockwise, as the data counts) around the point px, py. Box types and text move their center
+// around the point and add deg to rot; lines and paths change their points. A group turns all its items (it has no rot).
+function turnItem(it, deg, px, py) {
+  if (it.type === 'group') { for (const c of it.items) turnItem(c, deg, px, py); return; }
+  if (it.type === 'line' || it.type === 'path') { bakeRot(it, deg, px, py); return; }
+  const [cx, cy] = rotCenter(it), [nx, ny] = rotPt(cx, cy, px, py, deg);
+  moveItem(it, nx - cx, ny - cy);
+  const a = normDeg((it.rot || 0) + deg);
+  if (a) it.rot = a; else delete it.rot;
 }
 // The spline of a smooth path depends on the distances between its points: after a scale with a different factor on
 // x and y, its curve box is not the scaled box. Correct the scale and offset of the points a few times, until the
@@ -1275,7 +1389,12 @@ function exportSvg(d) {
   const root = svgEl('svg', { xmlns: NS, width: rnd(d.w * f) + suf, height: rnd(d.h * f) + suf, viewBox: '0 0 ' + d.w + ' ' + d.h });
   const kids = [];
   if (d.bg) kids.push(svgEl('rect', { width: '100%', height: '100%', fill: d.bg }));
-  for (const it of d.items) if (!it.hidden) { const e = shapeEl(it, upx(d.unit)); e.setAttribute('id', it.id); const t = rotAttr(it); if (t) e.setAttribute('transform', t); kids.push(e); }
+  // A group is a g element with its id and its visible items in it (M9). A group with no visible items is left out.
+  const node = it => {
+    if (it.type === 'group') { const g = svgEl('g', { id: it.id }); for (const c of it.items) if (!c.hidden) { const e = node(c); if (e) g.appendChild(e); } return g.childNodes.length ? g : null; }
+    const e = shapeEl(it, upx(d.unit)); e.setAttribute('id', it.id); const t = rotAttr(it); if (t) e.setAttribute('transform', t); return e;
+  };
+  for (const it of d.items) if (!it.hidden) { const e = node(it); if (e) kids.push(e); }
   // One line for each top-level element. No line breaks inside an element: they change the layout of text.
   const open = ser.serializeToString(root).replace(/\/>$/, '>');
   const body = kids.map(e => ser.serializeToString(e).replace(' xmlns="' + NS + '"', ''));
@@ -1396,6 +1515,7 @@ function worldRings(it, tol) {
     case 'path': rings = [it.pts, ...(it.rings || [])].map(q => sampleLine(q, it.closed, it.rx, !!it.smooth, tol)); break;
     case 'line': rings = [[[it.x1, it.y1], [it.x2, it.y2]]]; break;
     case 'text': { const b = bboxOf(it); rings = [[[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]]]; break; }
+    case 'group': return it.items.flatMap(c => worldRings(c, tol));   // a group has no rot
     default: rings = [];
   }
   if (it.rot) { const [cx, cy] = rotCenter(it); rings = rings.map(q => q.map(([x, y]) => rotPt(x, y, cx, cy, it.rot))); }
@@ -1579,17 +1699,21 @@ function convexHull(pts) {
   return lower.slice(0, -1).concat(upper.slice(0, -1));
 }
 
-// The selected items in stack order (back first).
-const selInStack = () => { const ids = new Set(sel); return D.items.filter(it => ids.has(it.id)); };
 // Why the items cannot take part in a boolean operation, or '' when they can.
+// A group takes part as the union of its items (M9): then all its items must be closed shapes.
 function combineWhy(items) {
   if (readOnly) return 'Read-only: this page cannot change the drawing.';
   if (items.length < 2) return 'Select 2 or more closed shapes.';
-  if (items.some(it => it.type === 'text')) return 'Text cannot take part: only closed shapes can.';
-  if (items.some(it => !isClosed(it))) return 'Lines and open paths cannot take part: only closed shapes can. Close an open path first (Close path).';
-  if (items.some(it => it.hidden)) return 'Hidden items cannot take part: show them in Layers first.';
-  if (items.some(it => it.locked)) return 'Locked items cannot take part: unlock them in Layers first.';
+  const leaves = items.flatMap(leavesOf), inGroup = items.some(it => it.type === 'group') ? ' (also in a group)' : '';
+  if (leaves.some(it => it.type === 'text')) return 'Text cannot take part' + inGroup + ': only closed shapes can.';
+  if (leaves.some(it => !isClosed(it))) return 'Lines and open paths cannot take part' + inGroup + ': only closed shapes can. Close an open path first (Close path).';
+  if (items.some(effHidden) || leaves.some(it => it.hidden)) return 'Hidden items cannot take part: show them in Layers first.';
+  if (items.some(effLocked) || leaves.some(it => it.locked)) return 'Locked items cannot take part: unlock them in Layers first.';
   return '';
+}
+// Removes the items with the ids from all lists of the tree.
+function removeItems(ids, list = D.items) {
+  for (let i = list.length - 1; i >= 0; i--) { if (ids.has(list[i].id)) list.splice(i, 1); else if (list[i].type === 'group') removeItems(ids, list[i].items); }
 }
 // The paint of a result path from its source item. A path has round joins by default: a source with spiked corners keeps them.
 function paintOf(src) {
@@ -1607,27 +1731,31 @@ function combine(op) {
   if (why) { toast('Not done: ' + why); return; }
   const tol = lim(CURVE_TOL_PX), K = items.length;
   // A path with rings shows with the even-odd rule; all other shapes with the SVG default (nonzero): the result follows what shows.
-  const operands = items.map(it => ({ rings: worldRings(it, tol), evenodd: !!it.rings }));
+  const leafOp = it => ({ rings: worldRings(it, tol), evenodd: !!it.rings });
+  // A group is one operand: the union of its items. The union rings have holes in the other direction, so nonzero fits.
+  const operand = it => it.type !== 'group' ? leafOp(it) : { rings: clipRings(leavesOf(it).map(leafOp), s => s.size > 0, tol), evenodd: false };
   const keep = { union: s => s.size > 0, intersect: s => s.size === K, front: s => s.has(K - 1) && s.size === 1, back: s => s.has(0) && s.size === 1 }[op];
   let rings;
-  try { rings = clipRings(operands, keep, tol); } catch (e) { toast('Not done: the shapes are too complex for this operation (too many crossings).'); return; }
+  try { rings = clipRings(items.map(operand), keep, tol); } catch (e) { toast('Not done: the shapes are too complex for this operation (too many crossings).'); return; }
   if (!rings.length) { toast('Not done: the result is empty.'); return; }
   const n = rings.reduce((s, r) => s + r.length, 0);
   if (n > POINTS_MAX) { toast('Not done: the result has ' + n + ' points (at most ' + POINTS_MAX + ').'); return; }
   rings.sort((a, b) => ringArea(b) - ringArea(a));   // pts is the largest outer ring
-  const src = op === 'front' ? items[K - 1] : items[0];
-  const res = { id: newId('path'), type: 'path', pts: rings[0], closed: true, ...paintOf(src) };
+  const src = op === 'front' ? items[K - 1] : items[0], pl = leavesOf(src);
+  // A group gives the paint of its backmost item (of its frontmost item for Front − back).
+  const res = { id: newId('path'), type: 'path', pts: rings[0], closed: true, ...paintOf(op === 'front' ? pl[pl.length - 1] : pl[0]) };
   if (rings.length > 1) res.rings = rings.slice(1);
   change(() => {
-    const ids = new Set(items.map(it => it.id));
-    D.items = D.items.flatMap(it => it.id === src.id ? [res] : ids.has(it.id) ? [] : [it]);
+    const f = findItem(src.id);
+    f.list.splice(f.index, 1, res);   // the result takes the place of its source item, also in a group
+    removeItems(new Set(items.map(it => it.id).filter(id => id !== src.id)));
     sel = [res.id];
   });
 }
 function hullWhy(items) {
   if (readOnly) return 'Read-only: this page cannot change the drawing.';
   if (!items.length) return 'Select one or more items.';
-  if (items.some(it => it.hidden)) return 'Hidden items cannot take part: show them in Layers first.';
+  if (items.some(it => effHidden(it) || leavesOf(it).some(l => l.hidden))) return 'Hidden items cannot take part: show them in Layers first.';
   return '';
 }
 // The convex hull of all points of the selected items (curves sampled, text: its box) as a new closed path. As with
@@ -1639,8 +1767,9 @@ function hullSel() {
   const hull = convexHull(items.flatMap(it => worldRings(it, lim(CURVE_TOL_PX)).flat())).map(p => p.map(rnd));
   if (hull.length < 3 || !ringArea(hull)) { toast('Not done: all points are on one line, so the hull has no area.'); return; }
   if (hull.length > POINTS_MAX) { toast('Not done: the hull has ' + hull.length + ' points (at most ' + POINTS_MAX + ').'); return; }
-  const back = items[0], res = { id: newId('path'), type: 'path', pts: hull, closed: true, ...(isClosed(back) ? paintOf(back) : { ...defaultsFor('rect'), opacity: 1 }) };
-  change(() => { D.items.splice(D.items.findIndex(it => it.id === back.id), 0, res); sel = [res.id]; });
+  const back = items[0], paint = leavesOf(back)[0];   // a group: the paint of its backmost item
+  const res = { id: newId('path'), type: 'path', pts: hull, closed: true, ...(isClosed(paint) ? paintOf(paint) : { ...defaultsFor('rect'), opacity: 1 }) };
+  change(() => { const f = findItem(back.id); f.list.splice(f.index, 0, res); sel = [res.id]; });
 }
 // An open path closes when it has 3 or more different points that enclose an area. A line has 2 points only.
 const closable = it => it.type === 'path' && !it.closed && dedupPts(it.pts, true).length >= 3 && ringArea(it.pts) !== 0;
@@ -1648,14 +1777,14 @@ function closeWhy(items) {
   if (readOnly) return 'Read-only: this page cannot change the drawing.';
   const open = items.filter(closable);
   if (!open.length) return items.some(it => it.type === 'line') ? 'A line has 2 points: it cannot enclose an area. Draw a closed shape with the Path tool.' : 'Select an open path with 3 or more different points that are not on one line.';
-  if (open.every(it => it.locked)) return 'Locked items do not change: unlock them in Layers first.';
+  if (open.every(effLocked)) return 'Locked items do not change: unlock them in Layers first.';
   return '';
 }
 // Closes the selected open paths (not locked) in one undo step. The paint stays.
 function closeSel() {
   const items = selItems(), why = closeWhy(items);
   if (why) { toast('Not done: ' + why); return; }
-  const ids = items.filter(it => closable(it) && !it.locked).map(it => it.id), skipped = items.filter(it => closable(it) && it.locked).length;
+  const ids = items.filter(it => closable(it) && !effLocked(it)).map(it => it.id), skipped = items.filter(it => closable(it) && effLocked(it)).length;
   change(() => { for (const id of ids) byId(id).closed = true; });
   if (skipped) toast(skipped + (skipped === 1 ? ' locked path was' : ' locked paths were') + ' not closed: unlock them in Layers first.');
 }
@@ -1678,7 +1807,8 @@ let snapLines = { x: [], y: [] };   // page and item lines of the current snap, 
 let rotMode = false;                // rotate handles instead of resize handles (a second click on the selection)
 let pivot = null;                   // the rotation center in drawing units; null: the center of the selection
 let hoverId = null;                 // the item under the pointer, for the hover outline
-let lastItemPress = null;           // { id, t }: the last press on an item, for the double-click on text
+let lastItemPress = null;           // { id, t }: the last press on an item, for the double-click on text or a group
+let dblDone = -Infinity;            // the time of a double-click that the press did: the dblclick event of the browser then does nothing
 let lastGuidePress = null;          // { key, t }: a press on a guide without a move, for the double-click
 let guideHl = null;                 // the guide of the Guides row under the pointer ('x:0')
 let refPt = { fx: 0, fy: 0 };       // reference point of the Inspector: 0, 0.5 or 1 of the box width and height
@@ -1689,20 +1819,115 @@ let draft = null;                // the path in progress: { pts: [[x, y]...] }
 let hover = null;                // pointer position in drawing units, for the path preview
 let tab = 'inspect';
 const shapeEls = new Map();      // id -> rendered SVG element
+let entered = null;              // the id of the group that the user went into (double-click, Enter); null: the top level. A view state: not saved, not in undo
+const closedGroups = new Set();  // groups that are closed in the Layers tree (per viewer, not saved, not in undo, as in Mini UI Designer)
 
-const byId = id => D.items.find(it => it.id === id);
+// ---------------------------------------------------------------- the item tree (M9)
+// A group holds its items in stack order (first = back), as the top-level list. Ids are unique in the whole tree.
+// Calls fn(it, parent, list, index, depth) for each item in stack order, a group before its items. parent: the group
+// or null. fn returns false to stop the walk.
+function walkItems(fn, list = D.items, parent = null, depth = 0) {
+  for (let i = 0; i < list.length; i++) {
+    const it = list[i];
+    if (fn(it, parent, list, i, depth) === false) return false;
+    if (it.type === 'group' && walkItems(fn, it.items, it, depth + 1) === false) return false;
+  }
+  return true;
+}
+// { it, parent, list, index, depth } of the item with the id, or null. The tree is walked at each call: a drag puts new
+// item objects into a group (from its copy at the start), so a kept index would point to old objects.
+function findItem(id) {
+  let r = null;
+  walkItems((it, parent, list, index, depth) => { if (it.id === id) { r = { it, parent, list, index, depth }; return false; } });
+  return r;
+}
+// byId runs very often (each selected item, each drag move): a plain loop, without the objects of findItem.
+function findIn(list, id) {
+  for (const it of list) { if (it.id === id) return it; if (it.type === 'group') { const r = findIn(it.items, id); if (r) return r; } }
+  return undefined;
+}
+const byId = id => findIn(D.items, id);
+const parentOf = id => { const f = findItem(id); return f ? f.parent : null; };
+// The groups around the item, outermost first, and the item itself last. [] when the id is not in the tree.
+function pathOf(id) {
+  const stack = [];
+  const go = list => {
+    for (const it of list) {
+      stack.push(it);
+      if (it.id === id || (it.type === 'group' && go(it.items))) return true;
+      stack.pop();
+    }
+    return false;
+  };
+  return go(D.items) ? stack : [];
+}
+// A hidden or locked group hides or locks all its items (rendering, hit tests, edits). The items keep their own flags.
+// The flags with the groups around come from one walk of the tree; a large selection asks for them many times. Each
+// change of the tree drops the cache (change, render). A drag does not change flags or the tree.
+let flagCache = null;   // id -> [hidden, locked]
+function flagsOf(id) {
+  if (!flagCache) {
+    flagCache = new Map();
+    const go = (list, hid, lck) => { for (const it of list) { const a = hid || !!it.hidden, b = lck || !!it.locked; flagCache.set(it.id, [a, b]); if (it.type === 'group') go(it.items, a, b); } };
+    go(D.items, false, false);
+  }
+  return flagCache.get(id) || [false, false];
+}
+const effHidden = it => flagsOf(it.id)[0];
+const effLocked = it => flagsOf(it.id)[1];
+const leavesOf = it => it.type === 'group' ? it.items.flatMap(leavesOf) : [it];
+const textOnly = it => leavesOf(it).every(l => l.type === 'text');   // text keeps its size: such an item (or group) has no resize
+const groupDepth = it => it.type === 'group' ? 1 + Math.max(0, ...it.items.map(groupDepth)) : 0;   // levels of groups in an item; 0 for a leaf
+// The number of items in the tree, groups too. visible: not the hidden items and the items in hidden groups.
+function countItems(visible) { let n = 0; const go = list => { for (const it of list) { if (visible && it.hidden) continue; n++; if (it.type === 'group') go(it.items); } }; go(D.items); return n; }
+const allIds = () => { const s = new Set(); walkItems(it => { s.add(it.id); }); return s; };
+// The list of the current level: the items of the group that the user went into, or the top-level items.
+const levelList = () => { const g = entered && byId(entered); return g && g.type === 'group' ? g.items : D.items; };
+// The item that a click on the leaf leafId selects: the item of the current level that contains it. A click outside
+// the entered group goes up to the deepest group that contains both, as in common editors. Returns { id, level }.
+function pickTarget(leafId) {
+  const path = pathOf(leafId);
+  if (!path.length) return { id: null, level: entered };
+  const up = entered ? pathOf(entered).map(n => n.id) : [];
+  let k = -1;   // the place of the level group in the path
+  for (let i = up.length - 1; i >= 0 && k < 0; i--) k = path.findIndex(n => n.id === up[i]);
+  if (k >= path.length - 1) k = path.length - 2;   // the leaf itself is not a level
+  return { id: path[k + 1].id, level: k >= 0 ? path[k].id : null };
+}
+// Empty groups go (after a delete or a move out of a group): a group always has items.
+function pruneGroups(list) {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const it = list[i];
+    if (it.type !== 'group') continue;
+    pruneGroups(it.items);
+    if (!it.items.length) list.splice(i, 1);
+  }
+}
+// The selection has no item in a selected group (the group holds it already). The entered group must exist and be
+// visible and not locked: else the level goes up to the nearest group that is (undo, a remote change, Hide, Lock).
+function normSel() {
+  const ids = new Set(sel), keep = new Set();
+  const go = (list, inSel) => { for (const it of list) { if (ids.has(it.id) && !inSel) keep.add(it.id); if (it.type === 'group') go(it.items, inSel || ids.has(it.id)); } };
+  go(D.items, false);
+  sel = sel.filter(id => keep.has(id));
+  if (entered) { const ok = pathOf(entered).filter(n => n.type === 'group' && !effHidden(n) && !effLocked(n)); entered = ok.length ? ok[ok.length - 1].id : null; }
+}
+// Selects one item and goes to its level (a click on a Layers row, a pin or a comment).
+function selectItem(id) { const p = parentOf(id); sel = [id]; entered = p ? p.id : null; }
 // The rotation center: the point that the user set, or the center of the selection box.
 function pivotPt(items) {
   if (drag && drag.kind === 'rotate') return [drag.cx, drag.cy];   // fixed during the turn
   if (pivot) return [pivot.x, pivot.y];
   const b = unionBox(items.map(worldBox)); return b ? centerOf(b) : [0, 0];
 }
-const visibleSel = () => selItems().filter(it => !it.hidden);
+const visibleSel = () => selItems().filter(it => !effHidden(it));
 const selItems = () => sel.map(byId).filter(Boolean);
+// The selected items in stack order (back first), in the whole tree.
+const selInStack = () => { const ids = new Set(sel), out = []; walkItems(it => { if (ids.has(it.id)) out.push(it); }); return out; };
 
-function newId(type) {
-  const used = new Set(D.items.map(it => it.id));
-  for (let n = D.items.length + 1; ; n++) { const id = type + n; if (!used.has(id)) return id; }
+// used: the ids of the tree; an operation that makes several items passes one set, and each new id goes into it.
+function newId(type, used = allIds()) {
+  for (let n = used.size + 1; ; n++) { const id = type + n; if (!used.has(id)) { used.add(id); return id; } }
 }
 
 // An edit must not make data that the validation drops or changes (for example a point beyond the limits):
@@ -1717,7 +1942,10 @@ function breaksLimits(before) {
 function change(fn) {
   if (readOnly) { toast('Read-only: this page cannot change the drawing.'); return; }
   const before = JSON.stringify(D);
+  flagCache = null; hoverId = null;   // the hover outline can belong to an item that changes or goes
   fn();
+  pruneGroups(D.items);
+  flagCache = null;
   if (JSON.stringify(D) === before) { render(); return; }
   if (breaksLimits(before)) { D = JSON.parse(before); sel = sel.filter(byId); render(); return; }
   pushUndo(before);
@@ -1729,12 +1957,12 @@ function pushUndo(before) { undoStack.push(before); if (undoStack.length > UNDO_
 function undo() {
   if (readOnly || drag || !undoStack.length) return;
   redoStack.push(JSON.stringify(D)); D = JSON.parse(undoStack.pop());
-  sel = sel.filter(byId); pivot = null; scheduleSave(); render();
+  sel = sel.filter(byId); pivot = null; hoverId = null; scheduleSave(); render();   // render: a level that is gone goes up (normSel)
 }
 function redo() {
   if (readOnly || drag || !redoStack.length) return;
   undoStack.push(JSON.stringify(D)); D = JSON.parse(redoStack.pop());
-  sel = sel.filter(byId); pivot = null; scheduleSave(); render();
+  sel = sel.filter(byId); pivot = null; hoverId = null; scheduleSave(); render();
 }
 
 // ================================================================ storage (as in Mini UI Designer)
@@ -1842,7 +2070,7 @@ function onRemote(raw) {
   clearTimeout(saveTimer); saveTimer = 0;
   undoStack.push(JSON.stringify(D)); if (undoStack.length > UNDO_MAX) undoStack.shift(); redoStack = [];
   D = r.drawing; if (r.view) V = r.view; lastWritten = text; problems = r.problems;
-  sel = sel.filter(byId); pivot = null;
+  sel = sel.filter(byId); pivot = null; hoverId = null;
   const who = raw.by === 'claude' ? 'Claude' : 'Someone';
   toast(who + ' changed the drawing.' + (unsaved ? ' Your unsaved edit is in Undo.' : ' Undo restores the earlier version.'));
   setStatus('Updated ' + new Date().toLocaleTimeString());
@@ -2031,7 +2259,7 @@ function areaIn(a, u = D.unit) {
 function openComment(id) {
   const c = comments.find(x => x.id === id);
   if (!c) return;
-  if (c.item && byId(c.item)) sel = [c.item];
+  if (c.item && byId(c.item)) selectItem(c.item);   // an item in a group: the page goes to its level
   activeCm = c.area ? id : null;
   cmFilter = c.status === 'open' ? 'open' : 'all';
   render();
@@ -2057,7 +2285,7 @@ function moveCommentArea(d, p) {
 }
 function endCommentArea(d, cancel) {
   if (cancel) { render(); return; }
-  if (!d.moved) { pendingArea = null; sel = d.id ? [d.id] : []; }
+  if (!d.moved) { pendingArea = null; sel = d.pick ? [d.pick.id] : []; if (d.pick) entered = d.pick.level; }
   else if (d.box && d.box.w > 0 && d.box.h > 0) { pendingArea = { ...d.box, unit: D.unit }; sel = []; }
   else { toast('Not done: the area is outside the drawing.'); render(); return; }
   activeCm = null; cmFilter = 'open';
@@ -2076,13 +2304,14 @@ const pinW = label => Math.max(PIN_MIN_W_PX, label.length * PIN_CHAR_PX + 2 * PI
 // (it follows the item, and it does not cover a handle); an area pin is inside the top right corner of the area.
 // The pins are built again only when the comments, their places or the view change: a hover does not build them.
 function renderPins() {
-  const px = 1 / spu(), items = new Map(D.items.map(it => [it.id, it]));
+  const px = 1 / spu(), items = new Map();
+  walkItems(it => { items.set(it.id, it); });   // also items in groups
   const pins = [];
   for (const c of comments) {
     if (c.status !== 'open') continue;
     let b;
     if (c.area) b = areaIn(c.area);
-    else if (c.item) { const it = items.get(c.item); if (!it || it.hidden) continue; b = worldBox(it); }
+    else if (c.item) { const it = items.get(c.item); if (!it || effHidden(it)) continue; b = worldBox(it); }
     else continue;   // a comment on the drawing has no pin
     pins.push([c, b]);
   }
@@ -2121,7 +2350,8 @@ function renderPins() {
 // mode: undefined: build only after a change; 'force': build (not while the user types); 'now': build also while the user types.
 function renderCommentsPane(mode) {
   const pane = $('#pane-comments');
-  const items = new Map(D.items.map(it => [it.id, it]));
+  const items = new Map();
+  walkItems(it => { items.set(it.id, it); });
   const one = sel.length === 1 ? items.get(sel[0]) : null;
   const key = canon([cmVersion, sel, one && [one.type, one.name], pendingArea, cmFilter, replyOpen, readOnly, cmMode, D.unit, activeCm,
     comments.map(c => c.item ? (items.has(c.item) ? items.get(c.item).name || 1 : 0) : '')]);
@@ -2178,7 +2408,7 @@ function renderCommentsPane(mode) {
         onclick: () => { activeCm = activeCm === c.id ? null : c.id; renderCmViews(); } }, activeCm === c.id ? 'hide area' : 'show area');
     } else if (c.item) {
       const it = items.get(c.item);
-      anchor = it ? h('button', { type: 'button', class: 'lnk link', 'data-fk': 'item:' + c.id, onclick: () => { sel = [c.item]; render(); } }, 'on ' + (it.name || it.id)) : h('span', { text: 'item removed' });
+      anchor = it ? h('button', { type: 'button', class: 'lnk link', 'data-fk': 'item:' + c.id, onclick: () => { selectItem(c.item); render(); } }, 'on ' + (it.name || it.id)) : h('span', { text: 'item removed' });
     } else anchor = h('span', { text: 'on the drawing' });
     // As in Mini UI Designer, "waiting" shows who acts next; the page sets it (a new comment or a reply of the user: Claude), never the user by hand.
     const state = c.status === 'done' ? h('span', { text: 'resolved' })
@@ -2300,10 +2530,22 @@ function layoutCanvas() {
 
 function renderShapes() {
   gShapes.replaceChildren(); shapeEls.clear();
-  for (const it of D.items) {
+  renderList(D.items, gShapes, false);
+}
+// The items of one list into the element parent. A group is a g element with its items; a hidden group hides them, and a locked group locks them (lockedAbove). Only items (not groups) take clicks:
+// a click selects the item of the current level that contains the item (pickTarget).
+function renderList(list, parent, lockedAbove) {
+  for (const it of list) {
     if (it.hidden) continue;
+    const locked = lockedAbove || !!it.locked;
+    if (it.type === 'group') {
+      const gg = svgEl('g', { 'data-gid': it.id });
+      renderList(it.items, gg, locked);
+      parent.appendChild(gg);
+      continue;
+    }
     const g = svgEl('g', { 'data-id': it.id, transform: rotAttr(it) });
-    if ((it.locked && !cmMode) || tool !== 'select') g.setAttribute('pointer-events', 'none');   // comment mode: a locked item can get a comment
+    if ((locked && !cmMode) || tool !== 'select') g.setAttribute('pointer-events', 'none');   // comment mode: a locked item can get a comment
     const e = shapeEl(it);
     g.appendChild(e); shapeEls.set(it.id, e);
     // Thin or unfilled shapes get an invisible wide line, so that a click can hit them.
@@ -2320,17 +2562,20 @@ function renderShapes() {
         g.appendChild(hit);
       }
     }
-    gShapes.appendChild(g);
+    parent.appendChild(g);
   }
 }
 
 function renderOverlay() {
   gOver.replaceChildren();
   const px = 1 / spu();   // one screen px in drawing units
-  const items = selItems().filter(it => !it.hidden);
+  const items = selItems().filter(it => !effHidden(it));
+  // The group that the user went into: a faint dashed frame, so that the level shows (M9).
+  const eg = entered && byId(entered);
+  if (eg && !effHidden(eg)) { const b = bboxOf(eg); gOver.appendChild(svgEl('rect', { class: 'entered-frame', x: b.x, y: b.y, width: b.w, height: b.h, fill: 'none', stroke: SEL_COLOR, 'stroke-width': px, 'stroke-dasharray': DASH_PX * px, opacity: ENTERED_FRAME_OPACITY, 'pointer-events': 'none' })); }
   // The item under the pointer (Select tool): a thin outline, as in Mini UI Designer.
   const hov = hoverId && !sel.includes(hoverId) && tool === 'select' && !drag ? byId(hoverId) : null;
-  if (hov && !hov.hidden) { const b = bboxOf(hov); gOver.appendChild(svgEl('rect', { x: b.x, y: b.y, width: b.w, height: b.h, transform: rotAttr(hov), fill: 'none', stroke: SEL_COLOR, 'stroke-width': px, 'pointer-events': 'none' })); }
+  if (hov && !effHidden(hov)) { const b = bboxOf(hov); gOver.appendChild(svgEl('rect', { x: b.x, y: b.y, width: b.w, height: b.h, transform: rotAttr(hov), fill: 'none', stroke: SEL_COLOR, 'stroke-width': px, 'pointer-events': 'none' })); }
   // Selection frame: 2 px blue with a white halo, so that it shows on all colors. Several items: 1 px.
   const fw = (items.length > 1 ? MULTI_FRAME_PX : SEL_FRAME_PX) * px;
   for (const it of items) {
@@ -2341,10 +2586,10 @@ function renderOverlay() {
   }
   // Size label below the selection: "type · W × H unit" (one item) or "n items · W × H unit".
   const ub = unionBox(items.map(worldBox));
-  const rotHandlesShown = rotMode && items.length && !readOnly && !cmMode && tool === 'select' && items.some(it => !it.locked);
+  const rotHandlesShown = rotMode && items.length && !readOnly && !cmMode && tool === 'select' && items.some(it => !effLocked(it));
   if (ub && !(drag && drag.kind === 'draw')) {
     const lb = items.length === 1 ? bboxOf(items[0]) : ub;   // one item: its own size, also when it is turned
-    const txt = (items.length === 1 ? items[0].type : items.length + ' items') + ' · ' + shown(lb.w) + ' × ' + shown(lb.h) + ' ' + D.unit + (items.length === 1 && items[0].rot ? ' · ' + uiDeg(items[0].rot) + '°' : '');
+    const txt = (items.length === 1 ? (items[0].type === 'group' ? items[0].name || 'group' : items[0].type) : items.length + ' items') + ' · ' + shown(lb.w) + ' × ' + shown(lb.h) + ' ' + D.unit + (items.length === 1 && items[0].rot ? ' · ' + uiDeg(items[0].rot) + '°' : '');
     const fs = SEL_LABEL_FONT_PX * px, padx = SEL_LABEL_PAD_PX * px, cx = ub.x + ub.w / 2, ty = ub.y + ub.h + (SEL_LABEL_GAP_PX + (rotHandlesShown ? ROT_HANDLE_OUT_PX + 2 * ROT_HANDLE_R_PX : 0)) * px;   // below the rotation handles
     const bg = svgEl('rect', { y: ty, height: fs * SEL_LABEL_LINE, rx: SEL_LABEL_R_PX * px, fill: SEL_COLOR, 'pointer-events': 'none' });
     const t = svgEl('text', { x: cx, y: ty + fs * SEL_LABEL_BASE, 'font-size': fs, 'font-weight': SEL_LABEL_WEIGHT, 'font-family': 'system-ui, sans-serif', 'text-anchor': 'middle', fill: '#ffffff', 'pointer-events': 'none' });
@@ -2372,7 +2617,7 @@ function renderOverlay() {
     gOver.appendChild(pv);
   }
   // Resize handles: one selected item, not text and not locked (not in rotate mode). They turn with the item.
-  if (!rotMode && items.length === 1 && items[0].type !== 'text' && !items[0].locked && !readOnly && !cmMode && tool === 'select') {
+  if (!rotMode && items.length === 1 && !textOnly(items[0]) && !effLocked(items[0]) && !readOnly && !cmMode && tool === 'select') {
     const b = bboxOf(items[0]), s = HANDLE_PX * px, hg = svgEl('g', { transform: rotAttr(items[0]) });
     gOver.appendChild(hg);
     const pos = { nw: [0, 0], n: [.5, 0], ne: [1, 0], e: [1, .5], se: [1, 1], s: [.5, 1], sw: [0, 1], w: [0, .5] };
@@ -2471,8 +2716,13 @@ function drawRulers() {
 
 let selKey = '';   // the selection at the last render: a new selection ends rotate mode and resets the rotation center
 function render() {
+  flagCache = null;   // the tree or a flag can have changed (undo, a remote change)
+  normSel();
   const k = sel.join(' ');
-  if (k !== selKey) { if (rotMode) { rotMode = false; setModeStatus(); } pivot = null; selKey = k; }
+  if (k !== selKey) {
+    if (rotMode) { rotMode = false; setModeStatus(); } pivot = null; selKey = k;
+    for (const id of sel) for (const n of pathOf(id).slice(0, -1)) closedGroups.delete(n.id);   // the groups around a new selection open in Layers, so that its rows show
+  }
   layoutCanvas();
   renderShapes();
   renderGuides();
@@ -2481,6 +2731,7 @@ function render() {
   art.classList.toggle('cmode', cmMode);
   $('#comment-mode').disabled = readOnly;
   renderCmBadge();
+  renderLevelBar();
   $('#undo').disabled = readOnly || !undoStack.length;
   $('#redo').disabled = readOnly || !redoStack.length;
   // The panel is built again: keep the focus on the same control (by its label) for keyboard users.
@@ -2511,11 +2762,18 @@ function snapTargets(exclude, withGuides = true) {
   if (V.snap.page) { xs.push(0, D.w / 2, D.w); ys.push(0, D.h / 2, D.h); }
   if (V.snap.guides && V.guides && withGuides) { for (const g of D.guides.x) xs.push(g.pos); for (const g of D.guides.y) ys.push(g.pos); }
   if (V.snap.objects) {
-    for (const it of D.items) {
-      if (it.hidden || exclude.has(it.id)) continue;
-      const b = worldBox(it);
-      xs.push(b.x, b.x + b.w / 2, b.x + b.w); ys.push(b.y, b.y + b.h / 2, b.y + b.h);
-    }
+    // The boxes of all visible items: groups and the items in them (M9). Not the moving items and their items, and not
+    // the groups around a moving item: their boxes move with it.
+    const around = new Set();
+    for (const id of exclude) for (const n of pathOf(id)) around.add(n.id);
+    const add = list => {
+      for (const it of list) {
+        if (it.hidden || exclude.has(it.id)) continue;   // a hidden group hides its items
+        if (!around.has(it.id)) { const b = worldBox(it); xs.push(b.x, b.x + b.w / 2, b.x + b.w); ys.push(b.y, b.y + b.h / 2, b.y + b.h); }
+        if (it.type === 'group') add(it.items);
+      }
+    };
+    add(D.items);
   }
   if (drag) { drag.targets = { xs, ys }; drag.targetsKey = key; }
   return { xs, ys };
@@ -2562,8 +2820,11 @@ function onDown(ev) {
   const pin = ev.target.closest('.cpin');
   if (pin) { openComment(pin.dataset.comment); return; }
   if (cmMode) {
-    const g = ev.target.closest('[data-id]');
-    drag = { kind: 'carea', start: p, id: g ? g.dataset.id : null, moved: false, box: null, pointerId: ev.pointerId };
+    const g = ev.target.closest('[data-id]'), pk = g ? pickTarget(g.dataset.id) : null;
+    // A double-click on a group goes into it, so that a comment can go on an item in it.
+    if (pk && lastItemPress && lastItemPress.id === pk.id && ev.timeStamp - lastItemPress.t < DBL_MS && byId(pk.id).type === 'group') { lastItemPress = null; dblDone = ev.timeStamp; enterGroup(pk.id, g.dataset.id); return; }
+    lastItemPress = pk ? { id: pk.id, t: ev.timeStamp } : null;
+    drag = { kind: 'carea', start: p, pick: pk, moved: false, box: null, pointerId: ev.pointerId };   // a click comments on the item of the current level (a group or an item in it)
     art.setPointerCapture(ev.pointerId);
     return;
   }
@@ -2578,13 +2839,23 @@ function onDown(ev) {
     return;
   }
   if (tool === 'select' && !readOnly && (ev.target.closest('.rhnd') || ev.target.closest('.pivot'))) {
-    const items = selItems().filter(it => !it.locked && !it.hidden);
+    // A press on the rotation center soon after a press on the selected item is the second click of a double-click: the
+    // first click switched to rotate mode, and the center handle now covers the item. A group goes in, a text opens.
+    const one = sel.length === 1 ? byId(sel[0]) : null;
+    if (ev.target.closest('.pivot') && one && lastItemPress && lastItemPress.id === one.id && ev.timeStamp - lastItemPress.t < DBL_MS &&
+        (one.type === 'group' || (one.type === 'text' && !effLocked(one)))) {
+      lastItemPress = null; dblDone = ev.timeStamp;
+      if (rotMode) { rotMode = false; setModeStatus(); }
+      const under = document.elementsFromPoint(ev.clientX, ev.clientY).map(e => e.closest('#art [data-id]')).find(Boolean);
+      if (one.type === 'group') enterGroup(one.id, under ? under.dataset.id : null); else { render(); editTextItem(one); }
+      return;
+    }
+    const items = selItems().filter(it => !effLocked(it) && !effHidden(it));
     const [cx, cy] = pivotPt(visibleSel());
     if (ev.target.closest('.pivot')) drag = { kind: 'pivot', start: p, moved: false, pivot0: pivot };
     else {
-      // The center is fixed for the whole drag; the item centers come from the start (a text box moves during the drag).
-      drag = { kind: 'rotate', start: p, moved: false, cx, cy, a0: Math.atan2(p.y - cy, p.x - cx), orig: items.map(it => JSON.parse(JSON.stringify(it))),
-        centers: items.map(rotCenter), before: JSON.stringify(D) };
+      // The center is fixed for the whole drag; each move turns the items from their state at the start.
+      drag = { kind: 'rotate', start: p, moved: false, cx, cy, a0: Math.atan2(p.y - cy, p.x - cx), orig: items.map(it => JSON.parse(JSON.stringify(it))), before: JSON.stringify(D) };
     }
     drag.pointerId = ev.pointerId; art.setPointerCapture(ev.pointerId);
     return;
@@ -2596,23 +2867,41 @@ function onDown(ev) {
       drag = { kind: 'resize', h: hnd.dataset.h, start: p, orig: JSON.parse(JSON.stringify(it)), ob: bboxOf(it), before: JSON.stringify(D) };
     } else {
       const g = ev.target.closest('[data-id]');
-      const id = g ? g.dataset.id : null;
-      if (!id) {   // the background: a selection frame (as in Mini UI Designer)
+      const leaf = g ? g.dataset.id : null;
+      // The click selects the item of the current level that contains the item under the pointer (M9).
+      let pk = leaf ? pickTarget(leaf) : null;
+      // A press in the box of a selected group, on an empty part or on an item behind the group, takes the group: a drag
+      // there moves the group (as in common editors).
+      const order = new Map(); walkItems(it => { order.set(it.id, order.size); });
+      const box = selItems().find(it => it.type === 'group' && !effHidden(it) && inBox(worldBox(it), p) && (!pk || order.get(pk.id) < order.get(it.id)));
+      if (box) { const bp = parentOf(box.id); pk = { id: box.id, level: bp ? bp.id : null }; }
+      if (!pk) {   // the background: a selection frame (as in Mini UI Designer). It leaves the entered group (as in Figma).
         rotMode = false; pivot = null;
+        if (!ev.shiftKey) entered = null;
         drag = { kind: 'marquee', start: p, cx: ev.clientX, cy: ev.clientY, base: ev.shiftKey ? sel.slice() : [], pointerId: ev.pointerId };
         art.setPointerCapture(ev.pointerId);
         return;
       }
-      if (ev.shiftKey) { sel = sel.includes(id) ? sel.filter(s => s !== id) : [...sel, id]; pivot = null; render(); return; }
-      // A double-click on a text edits it. (The press builds the canvas again, so the browser sends no dblclick here.)
+      const id = pk.id;
+      if (ev.shiftKey) {
+        if (pk.level !== entered) {   // another level: a new selection there
+          entered = pk.level; sel = [id];
+          toast('Shift+click adds items of the same level only. The selection is now this item, ' + (pk.level ? 'in the group "' + (byId(pk.level).name || pk.level) + '".' : 'at the top level.'));
+        } else sel = sel.includes(id) ? sel.filter(s => s !== id) : [...sel, id];
+        pivot = null; render(); return;
+      }
+      // A double-click on a group goes into it and selects the item under the pointer; a double-click on a text edits it.
+      // (The press builds the canvas again, so the browser sends no dblclick here.)
       const dbl = lastItemPress && lastItemPress.id === id && ev.timeStamp - lastItemPress.t < DBL_MS;
       lastItemPress = { id, t: ev.timeStamp };
       const tx = byId(id);
-      if (dbl && tx.type === 'text' && !tx.locked && !readOnly) { lastItemPress = null; editTextItem(tx); return; }
+      if (dbl && tx.type === 'group') { lastItemPress = null; dblDone = ev.timeStamp; enterGroup(id, leaf); return; }
+      if (dbl && tx.type === 'text' && !effLocked(tx) && !readOnly) { lastItemPress = null; dblDone = ev.timeStamp; editTextItem(tx); return; }
+      entered = pk.level;   // a click outside the entered group goes up to the level of the item
       const wasSel = sel.includes(id);   // a second click on the selection switches resize and rotate handles
       if (!wasSel) { sel = [id]; rotMode = false; pivot = null; }
       if (readOnly) { render(); return; }
-      const movable = selItems().filter(it => !it.locked);
+      const movable = selItems().filter(it => !effLocked(it));
       drag = { kind: 'move', start: p, orig: movable.map(it => JSON.parse(JSON.stringify(it))), box: unionBox(movable.map(worldBox)), before: JSON.stringify(D), moved: false, wasSel };
       render();
     }
@@ -2632,7 +2921,7 @@ function onDown(ev) {
     const q = snapPoint(p);
     editText('', text => {
       const it = { id: newId('text'), type: 'text', x: q.x, y: q.y, text, size: fromPx(DEFAULT_TEXT_PX), font: 'sans', weight: 'normal', anchor: 'start', ...defaultsFor('text'), opacity: 1 };
-      change(() => { D.items.push(it); sel = [it.id]; });
+      change(() => { levelList().push(it); sel = [it.id]; });
       setTool('select');
     });
     return;
@@ -2654,7 +2943,7 @@ function onMove(ev) {
   const p = toDoc(ev);
   if (draft) { hover = snapPoint(p); renderOverlay(); }
   if (!drag) {
-    const g = tool === 'select' ? ev.target.closest('[data-id]') : null, id = g ? g.dataset.id : null;
+    const g = tool === 'select' ? ev.target.closest('[data-id]') : null, id = g ? pickTarget(g.dataset.id).id : null;   // the item that a click selects
     if (id !== hoverId) { hoverId = id; renderOverlay(); }
     return;
   }
@@ -2685,18 +2974,14 @@ function onMove(ev) {
   }
   if (drag.kind === 'rotate') {
     let delta = (Math.atan2(p.y - drag.cy, p.x - drag.cx) - drag.a0) / RAD_PER_DEG;
-    const one = drag.orig.length === 1, r0 = one ? drag.orig[0].rot || 0 : 0;
+    const one = drag.orig.length === 1 && drag.orig[0].type !== 'group', r0 = one ? drag.orig[0].rot || 0 : 0;   // a group has no angle: it shows the change
     // Shift: one item gets a final angle on the step; several items turn by a step.
     if (ev.shiftKey) delta = one ? Math.round((r0 + delta) / ROT_SNAP_DEG) * ROT_SNAP_DEG - r0 : Math.round(delta / ROT_SNAP_DEG) * ROT_SNAP_DEG;
-    drag.orig.forEach((o, i) => {
+    drag.orig.forEach(o => {
       const it = byId(o.id); if (!it) return;
+      for (const k of Object.keys(it)) if (!(k in o)) delete it[k];   // a rot from the last move goes: the turn starts from the state at the start
       Object.assign(it, JSON.parse(JSON.stringify(o)));
-      // The item turns around the rotation center: its own center goes round, and its angle grows by delta.
-      const [cx, cy] = drag.centers[i], [nx, ny] = rotPt(cx, cy, drag.cx, drag.cy, delta);
-      if (it.type === 'line' || it.type === 'path') { bakeRot(it, delta, drag.cx, drag.cy); return; }
-      moveItem(it, nx - cx, ny - cy);
-      const a = normDeg((o.rot || 0) + delta);
-      if (a) it.rot = a; else delete it.rot;
+      turnItem(it, delta, drag.cx, drag.cy);   // around the rotation center: the item centers go round, the angles grow by delta
     });
     document.body.classList.add('rotating');
     guideTip(ev, one ? uiDeg(byId(drag.orig[0].id) ? byId(drag.orig[0].id).rot || 0 : 0) + '°' : 'Δ ' + normDeg(-delta) + '°');
@@ -2780,7 +3065,7 @@ function onUp(ev) {
       if (tool === 'line') { render(); return; }
       it = makeShape(tool, d.start.x, d.start.y, d.start.x + fromPx(DEFAULT_BOX_PX), d.start.y + fromPx(DEFAULT_BOX_PX));
     }
-    change(() => { D.items.push(it); sel = [it.id]; });
+    change(() => { levelList().push(it); sel = [it.id]; });
     setTool('select');
   }
 }
@@ -2791,9 +3076,40 @@ function onDbl(ev) {
   const gd = ev.target.closest('[data-guide]');
   if (gd && !readOnly) { const [axis, i] = gd.dataset.guide.split(':'); editGuide(axis, +i); return; }
   const g = ev.target.closest('[data-id]');
-  const it = g && byId(g.dataset.id);
-  if (it && it.type === 'text' && !it.locked && !readOnly) editTextItem(it);
+  if (!g || ev.timeStamp - dblDone < DBL_MS) return;   // the press already did the double-click
+  const it = byId(pickTarget(g.dataset.id).id);
+  if (it && it.type === 'group') { enterGroup(it.id, g.dataset.id); return; }
+  if (it && it.type === 'text' && !effLocked(it) && !readOnly) editTextItem(it);
 }
+// Goes into a group (M9): its items are the current level. leaf: the item under the pointer, whose item of the new
+// level is selected; else the frontmost item of the group.
+function enterGroup(id, leaf) {
+  const g = byId(id);
+  if (!g || g.type !== 'group') return;
+  // A hidden or locked group shows no change: its items cannot be edited, so the page does not go into it.
+  if (effHidden(g) || effLocked(g)) { toast('Not done: the group is ' + (effHidden(g) ? 'hidden' : 'locked') + '. ' + (effHidden(g) ? 'Show' : 'Unlock') + ' it in Layers first.'); render(); return; }
+  entered = id;
+  sel = [leaf && pathOf(leaf).some(n => n.id === id) ? pickTarget(leaf).id : g.items[g.items.length - 1].id];
+  if (rotMode) { rotMode = false; setModeStatus(); }
+  pivot = null;
+  render();
+}
+// Goes up one level: the group that the user was in is selected (Esc, as "select the parent" in Mini UI Designer).
+function leaveGroup() {
+  const g = entered, p = parentOf(g);
+  sel = [g]; entered = p ? p.id : null;
+  if (rotMode) { rotMode = false; setModeStatus(); }
+  render();
+}
+// The level cue on the canvas: "In G › H · Esc to leave", with a Leave button.
+function renderLevelBar() {
+  const bar = $('#level-bar'), path = entered ? pathOf(entered) : [];
+  bar.hidden = !path.length;
+  if (!path.length) { bar.replaceChildren(); return; }
+  bar.replaceChildren(h('span', { text: 'In ' + path.map(n => n.name || n.id).join(' › ') + ' · Esc to leave' }),
+    h('button', { type: 'button', class: 'btn sm', title: 'Go up one level (Esc)', onclick: () => { leaveGroup(); art.focus({ preventScroll: true }); } }, 'Leave'));
+}
+const inBox = (b, p) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
 function editTextItem(it) {
   editText(it.text, text => { if (byId(it.id)) change(() => { byId(it.id).text = text; }); else toast('Not done: the item is no longer there.'); });
 }
@@ -2894,7 +3210,7 @@ function moveMarquee(d, p, ev) {
   if (!d.big) return;
   Object.assign(mq.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: hh + 'px' }); mq.hidden = false;
   const box = { x: Math.min(d.start.x, p.x), y: Math.min(d.start.y, p.y), w: Math.abs(p.x - d.start.x), h: Math.abs(p.y - d.start.y) };
-  const hit = D.items.filter(it => !it.hidden && !it.locked).filter(it => {
+  const hit = levelList().filter(it => !effHidden(it) && !effLocked(it)).filter(it => {   // the items of the current level (M9)
     const b = worldBox(it);
     return b.x <= box.x + box.w && b.x + b.w >= box.x && b.y <= box.y + box.h && b.y + b.h >= box.y;
   }).map(it => it.id);
@@ -3024,7 +3340,7 @@ function finishPencil(raw) {
   if (pts.length < 2 || Math.max(bboxOf({ type: 'path', pts }).w, bboxOf({ type: 'path', pts }).h) * spu() < CLICK_SIZE_PX) { render(); return; }
   const it = { id: newId('path'), type: 'path', pts, closed, ...(smooth ? { smooth } : {}), ...defaultsFor('path'), opacity: 1 };
   if (closed) it.fill = SHAPE_FILL;   // as a closed path of the Path tool
-  change(() => { D.items.push(it); sel = [it.id]; });
+  change(() => { levelList().push(it); sel = [it.id]; });
 }
 
 function finishPath(closed) {
@@ -3033,7 +3349,7 @@ function finishPath(closed) {
   if (pts.length < 2) { render(); return; }
   const it = { id: newId('path'), type: 'path', pts, closed, ...defaultsFor('path'), opacity: 1 };
   if (closed) it.fill = SHAPE_FILL;
-  change(() => { D.items.push(it); sel = [it.id]; });
+  change(() => { levelList().push(it); sel = [it.id]; });
   setTool('select');
 }
 
@@ -3173,11 +3489,11 @@ function setUnit(u) {
   if (u === D.unit) return;
   const f = UNITS[D.unit] / UNITS[u], cv = v => rnd(v * f);
   D.w = clamp(cv(D.w), lim(SIZE_MIN_PX, u), lim(SIZE_MAX_PX, u)); D.h = clamp(cv(D.h), lim(SIZE_MIN_PX, u), lim(SIZE_MAX_PX, u));
-  for (const it of D.items) {
+  walkItems(it => {   // also the items in groups; a group has no lengths
     for (const k of ['x', 'y', 'w', 'h', 'rx', 'x1', 'y1', 'x2', 'y2', 'size', 'sw']) if (typeof it[k] === 'number') it[k] = cv(it[k]);
     if (it.pts) it.pts = it.pts.map(([x, y]) => [cv(x), cv(y)]);
     if (it.rings) it.rings = it.rings.map(r => r.map(([x, y]) => [cv(x), cv(y)]));
-  }
+  });
   for (const axis of ['x', 'y']) D.guides[axis] = D.guides[axis].map(g => ({ ...g, pos: cv(g.pos) }));
   V.grid_px = rnd(fromPx(DEFAULT_GRID_PX, u) * UNITS[u]);   // a unit change sets a round grid step in the new unit
   D.unit = u;
@@ -3229,7 +3545,7 @@ function renderInspect() {
   if (!items.length) {
     pane.append(
       h('div', { class: 'insp-name', text: 'Drawing' }),
-      h('p', { class: 'hint', text: D.items.length + ' items. Select an item on the canvas or in Layers.' }),
+      h('p', { class: 'hint', text: countItems(false) + ' items. Select an item on the canvas or in Layers.' }),
       h('div', { class: 'grp', text: 'Size' }),
       h('div', { class: 'fgrid' },
         selField('Unit', D.unit, Object.keys(UNITS), u => change(() => setUnit(u))),
@@ -3259,7 +3575,8 @@ function renderInspect() {
     return;
   }
   const it = items[0], id = it.id;
-  pane.append(h('div', { class: 'insp-name', text: it.name || it.id }), h('p', { class: 'hint', text: it.type + ' · id ' + it.id + (it.locked ? ' · locked' : '') }));
+  if (it.type === 'group') { groupInspect(pane, it); return; }
+  pane.append(h('div', { class: 'insp-name', text: it.name || it.id }), h('p', { class: 'hint', text: it.type + ' · id ' + it.id + (effLocked(it) ? ' · locked' : '') }));
   const nameIn = h('input', { type: 'text', value: it.name || '', maxlength: String(NAME_MAX_CHARS), placeholder: it.id, disabled: readOnly });
   nameIn.addEventListener('change', () => change(() => { const x = byId(id); if (nameIn.value) x.name = nameIn.value; else delete x.name; }));
   pane.append(h('div', { class: 'fgrid one' }, h('label', { class: 'fld' }, 'Name', nameIn)));
@@ -3334,11 +3651,24 @@ function renderInspect() {
   pane.append(h('div', { class: 'grp', text: 'Actions' }), arrangeActs());
 }
 
+// One group (M9): name, geometry, Rotate by. A group has no fill and outline of its own; the swatches color all its items.
+function groupInspect(pane, it) {
+  const id = it.id, n = leavesOf(it).length;
+  pane.append(h('div', { class: 'insp-name', text: it.name || it.id }),
+    h('p', { class: 'hint', text: 'group · id ' + it.id + ' · ' + it.items.length + (it.items.length === 1 ? ' item' : ' items') + (n !== it.items.length ? ' (' + n + ' shapes and texts)' : '') + (effLocked(it) ? ' · locked' : '') }));
+  const nameIn = h('input', { type: 'text', value: it.name || '', maxlength: String(NAME_MAX_CHARS), placeholder: it.id, disabled: readOnly });
+  nameIn.addEventListener('change', () => change(() => { const x = byId(id); if (nameIn.value) x.name = nameIn.value; else delete x.name; }));
+  pane.append(h('div', { class: 'fgrid one' }, h('label', { class: 'fld' }, 'Name', nameIn)), geometryBlock([it]),
+    h('div', { class: 'fgrid' }, rotateByField()),
+    h('p', { class: 'hint', text: 'A group has no fill or outline of its own: select an item in it to change its paint (the swatches color all items of the group). Double-click the group or press Enter to go into it; Esc goes back.' }),
+    h('div', { class: 'grp', text: 'Actions' }), arrangeActs());
+}
+
 // X, Y, W and H of the box of the items, at the reference point (3 x 3 choice). The values are in the drawing unit.
 // A new X or Y moves the items. A new W or H scales them; the reference point stays.
 function geometryBlock(items) {
   // Locked items do not move or scale, so the box holds only the movable items.
-  const free = items.filter(it => !it.locked), one = free.length === 1;
+  const free = items.filter(it => !effLocked(it)), one = free.length === 1;
   // One item: its own box (also when turned). Several: the box of what shows.
   const box = unionBox(free.map(one ? bboxOf : worldBox));
   const wrap = h('div', {});
@@ -3352,9 +3682,13 @@ function geometryBlock(items) {
   if (!box) { wrap.append(h('p', { class: 'hint', text: 'Locked: unlock the item in Layers to change its geometry.' })); return wrap; }
   const C = rnd(lim(COORD_MAX_PX));
   const rx = box.x + box.w * refPt.fx, ry = box.y + box.h * refPt.fy;
-  const movable = () => items.map(it => byId(it.id)).filter(it => it && !it.locked);
-  // Turned items in a group cannot scale on one axis without a skew: then W and H are off.
-  const scalable = items.some(it => it.type !== 'text' && !it.locked) && (one || !free.some(it => it.rot));
+  const movable = () => items.map(it => byId(it.id)).filter(it => it && !effLocked(it));
+  // Turned items in a multi-selection cannot scale on one axis without a skew: then W and H are off. (A group scales
+  // its turned items along their own sides, see scaleItem.)
+  const scalable = items.some(it => !textOnly(it) && !effLocked(it)) && (one || !free.some(it => it.rot));   // a group of text only: text keeps its size
+  // The box of a group comes from the boxes of its items (turned items too): its numbers have float noise. The fields
+  // show them rounded, as the stored numbers of other items.
+  const show = items.some(it => it.type === 'group') ? v => +rnd(v).toPrecision(GEO_SHOW_DIGITS) : rnd;
   const scale = (nw, nh) => change(() => {
     const nb = { x: rx - nw * refPt.fx, y: ry - nh * refPt.fy, w: nw, h: nh };
     for (const it of movable()) {
@@ -3370,13 +3704,13 @@ function geometryBlock(items) {
   });
   // A size of 0 would put all items on one line, and the field would then be off: so the minimum is above 0.
   const mn = rnd(lim(SIZE_MIN_PX));
-  const fw = numField('W', rnd(box.w), v => scale(v, box.h), { min: mn, max: C });
-  const fh = numField('H', rnd(box.h), v => scale(box.w, v), { min: mn, max: C });
+  const fw = numField('W', show(box.w), v => scale(v, box.h), { min: mn, max: C });
+  const fh = numField('H', show(box.h), v => scale(box.w, v), { min: mn, max: C });
   if (!scalable || box.w === 0) fw.querySelector('input').disabled = true;
   if (!scalable || box.h === 0) fh.querySelector('input').disabled = true;
   wrap.append(h('div', { class: 'fgrid' },
-    numField('X', rnd(rx), v => { change(() => { for (const it of movable()) moveItem(it, v - rx, 0); }); if (pivot) pivot = { x: rnd(pivot.x + v - rx), y: pivot.y }; }, { min: -C, max: C }),
-    numField('Y', rnd(ry), v => { change(() => { for (const it of movable()) moveItem(it, 0, v - ry); }); if (pivot) pivot = { x: pivot.x, y: rnd(pivot.y + v - ry) }; }, { min: -C, max: C }),
+    numField('X', show(rx), v => { change(() => { for (const it of movable()) moveItem(it, v - rx, 0); }); if (pivot) pivot = { x: rnd(pivot.x + v - rx), y: pivot.y }; }, { min: -C, max: C }),
+    numField('Y', show(ry), v => { change(() => { for (const it of movable()) moveItem(it, 0, v - ry); }); if (pivot) pivot = { x: pivot.x, y: rnd(pivot.y + v - ry) }; }, { min: -C, max: C }),
     fw, fh));
   return wrap;
 }
@@ -3390,18 +3724,10 @@ function rotateByField() {
 }
 // Turns the unlocked visible items by delta degrees (clockwise, as the data counts) around the rotation center.
 function rotateSel(delta) {
-  const items = visibleSel().filter(it => !it.locked);
+  const items = visibleSel().filter(it => !effLocked(it));
   if (!items.length) return;
   const [px0, py0] = pivotPt(visibleSel());
-  const centers = items.map(rotCenter);
-  change(() => items.forEach((o, i) => {
-    const it = byId(o.id);
-    if (it.type === 'line' || it.type === 'path') { bakeRot(it, delta, px0, py0); return; }
-    const [cx, cy] = centers[i], [nx, ny] = rotPt(cx, cy, px0, py0, delta);
-    moveItem(it, nx - cx, ny - cy);
-    const a = normDeg((it.rot || 0) + delta);
-    if (a) it.rot = a; else delete it.rot;
-  }));
+  change(() => items.forEach(o => turnItem(byId(o.id), delta, px0, py0)));
 }
 
 function arrangeActs() {
@@ -3412,8 +3738,71 @@ function arrangeActs() {
         b('Front', 'Bring to front (' + MOD + '+Shift+])', () => restack('front')), b('Forward', 'Bring forward (' + MOD + '+])', () => restack('up')),
         b('Backward', 'Send backward (' + MOD + '+[)', () => restack('down')), b('Back', 'Send to back (' + MOD + '+Shift+[)', () => restack('back'))),
       h('span', { text: 'Edit' }), h('div', { class: 'acts' }, b('Duplicate', 'Duplicate (' + MOD + '+D)', duplicate)),
+      h('span', { text: 'Group' }), groupActs(),
       h('span', { text: 'Shape' }), shapeActs()),
     h('div', { class: 'act-del' }, b('Delete', 'Delete (Del)', removeSel, true)));
+}
+// Group, Ungroup and Enter (M9).
+function groupActs() {
+  const items = selItems(), one = items.length === 1 && items[0].type === 'group' ? items[0] : null;
+  // The panel is built again after the action: the focus goes back to the same button, or to the canvas when the button is off or gone.
+  const keep = (fn, act) => () => { fn(); const b = $('#pane-inspect [data-act="' + act + '"]'); if (b && !b.disabled) b.focus(); else art.focus({ preventScroll: true }); };
+  return h('div', { class: 'acts' }, whyBtn('Group', 'Group the selection (' + MOD + '+G)', groupWhy(selInStack()), keep(groupSel, 'group'), 'group'),
+    whyBtn('Ungroup', 'Ungroup the selected groups (' + MOD + '+Shift+G). The items keep their look.', ungroupWhy(items), keep(ungroupSel, 'ungroup'), 'ungroup'),
+    one ? whyBtn('Enter', 'Go into the group: a click then selects its items (also double-click or Enter; Esc goes back)', enterWhy(one), keep(() => enterGroup(one.id), 'enter'), 'enter') : null);
+}
+const enterWhy = g => effHidden(g) ? 'The group is hidden: show it in Layers first.' : effLocked(g) ? 'The group is locked: unlock it in Layers first.' : '';
+const lockedAround = it => { const p = parentOf(it.id); return !!p && effLocked(p); };   // the item is in a locked group
+// The place of a new group: the list and the stack place of the frontmost selected item. Items from other lists
+// (selected in Layers) go into the group too.
+function groupWhy(items) {
+  if (readOnly) return 'Read-only: this page cannot change the drawing.';
+  if (!items.length) return 'Select one or more items.';
+  if (items.some(lockedAround)) return 'Items in a locked group do not change: unlock the group in Layers first.';
+  const front = items[items.length - 1], around = pathOf(front.id).length - 1;   // the groups around the new group
+  if (around + 1 + Math.max(...items.map(groupDepth)) > GROUP_DEPTH_MAX) return 'A group can have at most ' + GROUP_DEPTH_MAX + ' levels of groups.';
+  return '';
+}
+// Groups the selected items (Ctrl+G): one new group at the stack place of the frontmost item, with the items in their
+// stack order. One undo step.
+function groupSel() {
+  const items = selInStack(), why = groupWhy(items);
+  if (why) { toast('Not done: ' + why); return; }
+  const front = items[items.length - 1], parent = parentOf(front.id);
+  const gid = newId('group'), g = { id: gid, type: 'group', name: 'Group ' + gid.slice('group'.length), items: [] };   // as "Group 1" in common editors
+  change(() => {
+    const f = findItem(front.id);
+    f.list.splice(f.index + 1, 0, g);
+    removeItems(new Set(items.map(it => it.id)));
+    g.items = items;
+    sel = [g.id]; entered = parent ? parent.id : null;
+  });
+}
+function ungroupWhy(items) {
+  if (readOnly) return 'Read-only: this page cannot change the drawing.';
+  if (!items.some(it => it.type === 'group')) return 'Select a group.';
+  if (items.some(it => it.type === 'group' && effLocked(it))) return 'A locked group does not change: unlock it in Layers first.';
+  return '';
+}
+// Ungroups the selected groups (Ctrl+Shift+G): the items take the place of the group. They keep their look: a hidden
+// group makes them hidden. (A locked group does not ungroup.) One undo step.
+function ungroupSel() {
+  const items = selItems(), why = ungroupWhy(items);
+  if (why) { toast('Not done: ' + why); return; }
+  change(() => {
+    const out = [];
+    for (const it of items) {
+      if (it.type !== 'group') { out.push(it.id); continue; }
+      const f = findItem(it.id), g = f.it;
+      for (const c of g.items) {
+        if (g.hidden) c.hidden = true;
+      }
+      f.list.splice(f.index, 1, ...g.items);
+      out.push(...g.items.map(c => c.id));
+      if (entered === g.id) entered = f.parent ? f.parent.id : null;
+    }
+    sel = out;
+  });
 }
 // A button that is off with the reason as its title (as in Mini UI Designer).
 const whyBtn = (label, title, why, fn, act) => h('button', { type: 'button', class: 'btn sm', 'data-act': act, title: why || title, disabled: !!why, onclick: fn }, label);
@@ -3434,40 +3823,53 @@ function alignActs() {
   return h('div', { class: 'acts' }, b('Left', 'l'), b('Center', 'c'), b('Right', 'r'), b('Top', 't'), b('Middle', 'm'), b('Bottom', 'b'));
 }
 
+// The stack order changes in the list of each selected item: an item stays in its group (M9).
 function restack(mode) {
   change(() => {
     const ids = new Set(sel);
-    const picked = D.items.filter(it => ids.has(it.id)), rest = D.items.filter(it => !ids.has(it.id));
-    if (mode === 'front') D.items = [...rest, ...picked];
-    else if (mode === 'back') D.items = [...picked, ...rest];
-    else {
-      const a = D.items.slice();
-      const order = mode === 'up' ? [...a.keys()].reverse() : [...a.keys()];
-      for (const i of order) {
-        if (!ids.has(a[i].id)) continue;
-        const j = mode === 'up' ? i + 1 : i - 1;
-        if (j < 0 || j >= a.length || ids.has(a[j].id)) continue;
-        [a[i], a[j]] = [a[j], a[i]];
-      }
-      D.items = a;
-    }
+    const inList = list => {
+      if (list.some(it => ids.has(it.id))) list.splice(0, list.length, ...restackList(list, ids, mode));
+      for (const it of list) if (it.type === 'group') inList(it.items);
+    };
+    inList(D.items);
   });
 }
+function restackList(list, ids, mode) {
+  const picked = list.filter(it => ids.has(it.id)), rest = list.filter(it => !ids.has(it.id));
+  if (mode === 'front') return [...rest, ...picked];
+  if (mode === 'back') return [...picked, ...rest];
+  const a = list.slice();
+  const order = mode === 'up' ? [...a.keys()].reverse() : [...a.keys()];
+  for (const i of order) {
+    if (!ids.has(a[i].id)) continue;
+    const j = mode === 'up' ? i + 1 : i - 1;
+    if (j < 0 || j >= a.length || ids.has(a[j].id)) continue;
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+// A copy goes in front of the items of its own list. A group is copied with all its items; all copies get new ids.
 function duplicate() {
   if (!sel.length) return;
   change(() => {
-    const copies = selItems().map(it => { const c = JSON.parse(JSON.stringify(it)); c.id = newId(it.type); D.items.push(c); moveItem(c, fromPx(DUP_OFFSET_PX), fromPx(DUP_OFFSET_PX)); return c.id; });
+    const used = allIds();
+    const renew = n => { n.id = newId(n.type, used); if (n.type === 'group') n.items.forEach(renew); };
+    const copies = selItems().map(it => {
+      const c = JSON.parse(JSON.stringify(it)); renew(c);
+      findItem(it.id).list.push(c); moveItem(c, fromPx(DUP_OFFSET_PX), fromPx(DUP_OFFSET_PX));
+      return c.id;
+    });
     sel = copies;
   });
 }
 function removeSel() {
   if (!sel.length || readOnly) return;
   const n = sel.length;
-  change(() => { const ids = new Set(sel); D.items = D.items.filter(it => !ids.has(it.id)); sel = []; });
+  change(() => { removeItems(new Set(sel)); sel = []; });   // a group goes with its items; a group without items goes too (change)
   toastUndo(n + (n === 1 ? ' item' : ' items') + ' deleted.');
 }
 function align(mode) {
-  const items = selItems().filter(it => !it.locked);
+  const items = selItems().filter(it => !effLocked(it));
   const all = unionBox(items.map(worldBox));
   if (!all) return;
   change(() => {
@@ -3481,41 +3883,136 @@ function align(mode) {
   });
 }
 
+// The Layers tree (M9), as in Mini UI Designer: an ARIA tree with one Tab stop (roving tabindex). A group row opens and
+// closes (▸ ▾), and its items are indented below it. Arrow keys, Home, End, Enter, Space and F2: see onLayersKey.
+let layerFocus = null;     // the id of the row with the Tab stop
+let lastRowClick = null;   // { id, t }: a second click on the same row soon after the first one renames it
 function renderLayers() {
   const pane = $('#pane-layers');
+  const fa = document.activeElement;
+  if (fa && pane.contains(fa) && fa.classList.contains('layer-rename')) return;   // a rename is open
   // A keyboard move (Alt+Up or Down) builds the rows again: the focus stays on the row of the same item.
-  const fa = document.activeElement, focusId = fa && pane.contains(fa) && fa.classList.contains('row-btn') ? fa.closest('.layer').dataset.id : null;
+  const focusId = fa && pane.contains(fa) && fa.closest('.layer') ? fa.closest('.layer').dataset.id : null;
   pane.replaceChildren();
   if (!D.items.length) { pane.append(h('div', { class: 'empty-state' }, h('b', { text: 'No items.' }), h('span', { class: 'hint', text: 'Draw with the tools on the right.' }))); return; }
-  pane.append(h('p', { class: 'hint', text: 'Top of the list = front. Shift+click: add to the selection.' + (readOnly ? '' : ' Drag a row to change the order.') }));
-  for (const it of [...D.items].reverse()) {
-    const row = h('div', { class: 'layer' + (sel.includes(it.id) ? ' is-sel' : '') + (it.hidden ? ' is-hidden' : ''), 'data-id': it.id });
-    const vis = h('button', { type: 'button', class: 'lyr', 'aria-pressed': String(!!it.hidden), 'aria-label': (it.hidden ? 'Show ' : 'Hide ') + (it.name || it.id), title: it.hidden ? 'Show' : 'Hide', disabled: readOnly, onclick: () => setFlag(it.id, 'hidden') }, icon('eye'));
-    const lock = h('button', { type: 'button', class: 'lyr', 'aria-pressed': String(!!it.locked), 'aria-label': (it.locked ? 'Unlock ' : 'Lock ') + (it.name || it.id), title: it.locked ? 'Unlock' : 'Lock', disabled: readOnly, onclick: () => setFlag(it.id, 'locked') }, icon('lock'));
-    const btn = h('button', { type: 'button', class: 'row-btn', 'aria-current': String(sel.includes(it.id)),
-      title: readOnly ? 'Click: select. Shift+click: add to the selection.' : 'Click: select. Shift+click: add to the selection. Drag, Alt+Up, Alt+Down: move in the stack (also ' + MOD + '+] [).' },
-      icon(it.type), h('span', { text: it.name || it.id }), h('span', { class: 'lt', text: it.type }));
-    btn.addEventListener('click', ev => {
-      if (layerDragEnd) return;   // the release of a row drag is not a click
-      sel = ev.shiftKey ? (sel.includes(it.id) ? sel.filter(s => s !== it.id) : [...sel, it.id]) : [it.id]; render();
-    });
-    btn.addEventListener('pointerdown', ev => startLayerDrag(ev, it.id));
-    row.append(btn, vis, lock);
-    pane.append(row);
-  }
-  if (focusId) { const b = pane.querySelector('.layer[data-id="' + CSS.escape(focusId) + '"] .row-btn'); if (b) b.focus(); }
+  pane.append(h('p', { class: 'hint', text: 'Top of the list = front. Shift+click: add to the selection. Double-click or F2: rename.' + (readOnly ? '' : ' Drag a row to change the order; drop it on the middle of a group row to put it into the group.') }));
+  const tree = h('div', { class: 'tree', role: 'tree', 'aria-label': 'Layers', 'aria-multiselectable': 'true' });
+  const shown = [];
+  const rows = (list, depth, hiddenAbove, lockedAbove) => {
+    for (const it of [...list].reverse()) {
+      const isG = it.type === 'group', open = isG && !closedGroups.has(it.id), hidden = hiddenAbove || !!it.hidden, locked = lockedAbove || !!it.locked;
+      const name = it.name || it.id, selected = sel.includes(it.id);
+      shown.push(it.id);
+      const row = h('div', { class: 'layer' + (selected ? ' is-sel' : '') + (hidden ? ' is-hidden' : '') + (it.id === entered ? ' is-entered' : ''), 'data-id': it.id,
+        role: 'treeitem', 'aria-level': String(depth + 1), 'aria-selected': String(selected), 'aria-expanded': isG ? String(open) : null, tabindex: '-1',
+        'aria-label': name + ', ' + it.type + (hidden ? ', hidden' : '') + (locked ? ', locked' : '') + (it.id === entered ? ', current level' : '') });
+      const indent = h('span', { class: 'indent' }); indent.style.width = depth * LAYER_INDENT_PX + 'px';
+      const tw = isG ? h('button', { type: 'button', class: 'twisty', tabindex: '-1', 'aria-hidden': 'true', title: open ? 'Close' : 'Open', onclick: () => openGroupRow(it.id, !open) }, open ? '▾' : '▸')
+        : h('span', { class: 'twisty' });
+      // A group around the item can hide or lock it: the button then shows the state dim (the item keeps its own flag).
+      const flag = (k, on, above, words, ico) => h('button', { type: 'button', class: 'lyr' + (above && !on ? ' inherited' : ''), tabindex: '-1', 'aria-pressed': String(on),
+        'aria-label': (on ? words[1] : words[0]) + ' ' + name, title: on ? words[1] : above ? words[2] : words[0], disabled: readOnly, onclick: () => setFlag(it.id, k) }, icon(ico));
+      const vis = flag('hidden', !!it.hidden, hiddenAbove, ['Hide', 'Show', 'Hidden by a group around it. Click: hide this item too.'], 'eye');
+      const lock = flag('locked', !!it.locked, lockedAbove, ['Lock', 'Unlock', 'Locked by a group around it. Click: lock this item too.'], 'lock');
+      const btn = h('button', { type: 'button', class: 'row-btn', tabindex: '-1', 'aria-current': String(selected),
+        title: (readOnly ? 'Click: select. Shift+click: add to the selection.' : 'Click: select. Shift+click: add to the selection. Double-click, F2: rename. Drag, Alt+Up, Alt+Down: move in the stack (also ' + MOD + '+] [).') + (isG ? ' Right, Left: open, close. Enter on the selected group: go into it.' : '') },
+        icon(it.type), h('span', { text: name }), h('span', { class: 'lt', text: isG ? 'group · ' + it.items.length : it.type }));
+      btn.addEventListener('click', ev => {
+        if (layerDragEnd) return;   // the release of a row drag is not a click
+        layerFocus = it.id;
+        const again = !ev.shiftKey && lastRowClick && lastRowClick.id === it.id && ev.timeStamp - lastRowClick.t < DBL_MS;
+        lastRowClick = again ? null : { id: it.id, t: ev.timeStamp };
+        if (again) { renameRow(it.id); return; }   // the first click built the rows again: the browser sends no dblclick
+        if (ev.shiftKey) sel = sel.includes(it.id) ? sel.filter(s => s !== it.id) : [...sel, it.id];
+        else selectItem(it.id);   // an item in a group: the canvas goes to its level
+        render();
+      });
+      btn.addEventListener('pointerdown', ev => startLayerDrag(ev, it.id));
+      row.append(indent, tw, btn, vis, lock);
+      tree.append(row);
+      if (open) rows(it.items, depth + 1, hidden, locked);
+    }
+  };
+  rows(D.items, 0, false, false);
+  if (!layerFocus || !shown.includes(layerFocus)) layerFocus = sel.find(id => shown.includes(id)) || shown[0];
+  const fr = tree.querySelector('.layer[data-id="' + CSS.escape(layerFocus) + '"]');
+  if (fr) fr.tabIndex = 0;
+  tree.addEventListener('keydown', onLayersKey);
+  pane.append(tree);
+  if (focusId) { const r = tree.querySelector('.layer[data-id="' + CSS.escape(focusId) + '"]'); if (r) { layerFocus = focusId; for (const x of tree.querySelectorAll('.layer')) x.tabIndex = x === r ? 0 : -1; r.focus(); } }
+}
+// Keys in the tree (the WAI-ARIA tree pattern, as onLayersKey in Mini UI Designer): Up, Down, Home, End: the next row.
+// Right: open a group row, or go to its first item. Left: close a group row, or go to the row of the group around.
+// Enter, Space: select (Shift: add); Enter on the selected group goes into it. F2: rename. The arrows do not move items
+// from here; Alt+Up and Alt+Down (stack order) and the shortcuts with Ctrl go on to the page.
+function onLayersKey(e) {
+  const row = e.target.closest && e.target.closest('.layer');
+  if (!row || e.target.tagName === 'INPUT' || drag) return;
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  const rows = [...$('#pane-layers').querySelectorAll('.layer')], i = rows.indexOf(row), id = row.dataset.id;
+  const go = r => { if (!r) return; layerFocus = r.dataset.id; for (const x of rows) x.tabIndex = x === r ? 0 : -1; r.focus(); };
+  const level = r => Number(r.getAttribute('aria-level')), exp = row.getAttribute('aria-expanded');
+  const k = e.key;
+  if (k === 'ArrowDown') go(rows[i + 1]);
+  else if (k === 'ArrowUp') go(rows[i - 1]);
+  else if (k === 'Home') go(rows[0]);
+  else if (k === 'End') go(rows[rows.length - 1]);
+  else if (k === 'ArrowRight') { if (exp === 'false') openGroupRow(id, true); else if (exp === 'true') go(rows[i + 1]); }
+  else if (k === 'ArrowLeft') {
+    if (exp === 'true') openGroupRow(id, false);
+    else for (let j = i - 1; j >= 0; j--) if (level(rows[j]) < level(row)) { go(rows[j]); break; }
+  } else if (k === 'Enter' || k === ' ') {
+    layerFocus = id;
+    const it = byId(id);
+    if (k === 'Enter' && !e.shiftKey && it && it.type === 'group' && sel.length === 1 && sel[0] === id) enterGroup(id);
+    else { if (e.shiftKey) sel = sel.includes(id) ? sel.filter(s => s !== id) : [...sel, id]; else selectItem(id); render(); }
+  } else if (k === 'F2') renameRow(id);
+  else if (k.startsWith('Arrow')) { /* Shift with an arrow: nothing, but not a move of the items */ }
+  else return;
+  e.preventDefault(); e.stopPropagation();
+}
+// Opens or closes a group row. A view state of this viewer: not saved, not in undo. The row keeps the focus.
+function openGroupRow(id, open) {
+  if (open) closedGroups.delete(id); else closedGroups.add(id);
+  const fa = document.activeElement, inPane = !!fa && !!fa.closest && !!fa.closest('#pane-layers');
+  if (inPane) layerFocus = id;
+  renderLayers();
+  if (inPane) { const r = $('#pane-layers .layer[data-id="' + CSS.escape(id) + '"]'); if (r) { for (const x of $('#pane-layers').querySelectorAll('.layer')) x.tabIndex = x === r ? 0 : -1; r.focus(); } }
+}
+// Rename in place (double-click or F2), as renameLayer in Mini UI Designer. Enter or a click outside: keep; Esc: cancel.
+// An empty name removes the name (the row then shows the id).
+function renameRow(id) {
+  const row = $('#pane-layers .layer[data-id="' + CSS.escape(id) + '"]'), it = byId(id);
+  if (!row || !it || readOnly) return;
+  const inp = h('input', { type: 'text', class: 'layer-rename', value: it.name || '', placeholder: it.id, maxlength: String(NAME_MAX_CHARS), 'aria-label': 'Name of ' + (it.name || it.id) });
+  let done = false;
+  const finish = ok => {
+    if (done) return;
+    done = true;
+    const v = inp.value.trim();
+    inp.blur();   // the rows can be built again only when the field has no focus
+    layerFocus = id;
+    if (ok && v !== (it.name || '')) change(() => { const x = byId(id); if (!x) return; if (v) x.name = v; else delete x.name; }); else renderLayers();
+    const r = $('#pane-layers .layer[data-id="' + CSS.escape(id) + '"]'); if (r) { r.tabIndex = 0; r.focus(); }
+  };
+  inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false); });
+  inp.addEventListener('blur', () => finish(true));
+  row.replaceChildren(inp);
+  inp.focus(); inp.select();
 }
 
-// Drag a layer row to change the stack order (as in Mini UI Designer). A line shows the new place.
-// When the row is selected, all selected items move, in their order. Locked items move too:
-// a lock stops changes on the canvas, not in the list (as in Mini UI Designer).
+// Drag a layer row to change the stack order (as in Mini UI Designer). A line shows the new place; on the middle part
+// of a group row, a frame shows that the rows go into the group (M9). When the row is selected, all selected items move,
+// in their order. Locked items move too: a lock stops changes on the canvas, not in the list (as in Mini UI Designer).
+// Nothing goes into a locked group, and the depth limit of groups holds.
 let layerDragEnd = false;   // true from the release of a row drag until its click event is gone
 function startLayerDrag(ev, id) {
   if (ev.button !== 0 || readOnly || drag) return;
-  drag = { kind: 'layer', id, y0: ev.clientY, active: false, gap: null, pointerId: ev.pointerId };   // a remote change waits (onRemote)
+  drag = { kind: 'layer', id, y0: ev.clientY, active: false, target: null, pointerId: ev.pointerId };   // a remote change waits (onRemote)
   const d = drag;
   const line = $('#drop-line');
-  const hide = () => { line.style.display = 'none'; document.body.classList.remove('dragging'); };
+  const hideLine = () => Object.assign(line.style, { display: 'none', outline: '', background: '', height: '' });
+  const hide = () => { hideLine(); document.body.classList.remove('dragging'); };
   const off = () => {
     window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
     window.removeEventListener('pointercancel', cancel); window.removeEventListener('pointerdown', down, true);
@@ -3532,15 +4029,27 @@ function startLayerDrag(ev, id) {
   const move = e => {
     if (e.pointerId !== d.pointerId || d.cancelled) return;
     if (!d.active) { if (Math.abs(e.clientY - d.y0) < LAYER_DRAG_PX) return; d.active = true; document.body.classList.add('dragging'); }
-    const ids = layerDragIds(d.id), list = [...D.items].reverse().map(it => it.id);   // the list order: front first
+    const ids = layerDragIds(d.id);
     const el = document.elementFromPoint(e.clientX, e.clientY);
     const over = el && el.closest && el.closest('#pane-layers .layer');
-    d.gap = null;
-    if (!over || ids.includes(over.dataset.id) || !list.includes(over.dataset.id)) { line.style.display = 'none'; return; }
-    const r = over.getBoundingClientRect(), lab = over.querySelector('.row-btn').getBoundingClientRect();
-    const before = e.clientY - r.top < r.height / 2;
-    d.gap = list.indexOf(over.dataset.id) + (before ? 0 : 1);
-    Object.assign(line.style, { display: 'block', left: lab.left + 'px', width: lab.width + 'px', top: (before ? r.top : r.bottom) - 1 + 'px' });
+    d.target = null;
+    const path = over ? pathOf(over.dataset.id) : [];
+    if (!path.length || path.some(n => ids.includes(n.id))) { hideLine(); return; }   // not onto a moved row, not into a moved group
+    const on = path[path.length - 1], r = over.getBoundingClientRect(), part = (e.clientY - r.top) / r.height;
+    // The lower part of an open group row is just above its first item row: a drop there goes into the group, in front
+    // of its items, where the line shows.
+    const openRow = over.getAttribute('aria-expanded') === 'true';
+    const into = on.type === 'group' && part > LAYER_INTO_FROM && (part < LAYER_INTO_TO || openRow), frame = into && part < LAYER_INTO_TO;
+    const parent = into ? on : path.length > 1 ? path[path.length - 2] : null;
+    if (parent && effLocked(parent)) { hideLine(); return; }
+    const around = parent ? pathOf(parent.id).length : 0;
+    if (around + Math.max(...ids.map(i => groupDepth(byId(i)))) > GROUP_DEPTH_MAX) { hideLine(); return; }
+    const before = part < LAYER_ROW_HALF;   // the upper half: in front of the row
+    d.target = { parent: parent ? parent.id : null, anchor: into ? null : on.id, front: into || before };
+    const lab = over.querySelector('.row-btn').getBoundingClientRect();
+    Object.assign(line.style, frame
+      ? { display: 'block', left: lab.left + 'px', top: r.top + 'px', width: lab.width + 'px', height: r.height + 'px', background: 'transparent', outline: DROP_FRAME_PX + 'px solid var(--ed-pin)' }
+      : { display: 'block', left: lab.left + 'px', width: lab.width + 'px', top: (before ? r.top : r.bottom) - 1 + 'px', height: '', background: '', outline: '' });
   };
   const up = e => {
     if (e.pointerId !== d.pointerId) return;
@@ -3548,7 +4057,7 @@ function startLayerDrag(ev, id) {
     if (d.active || d.cancelled) { layerDragEnd = true; setTimeout(() => { layerDragEnd = false; }, 0); }
     if (d.cancelled) return;
     if (drag === d) drag = null;
-    if (d.active && d.gap !== null) moveLayers(layerDragIds(d.id), d.gap);
+    if (d.active && d.target) moveLayers(layerDragIds(d.id), d.target);
     releaseHeld();
   };
   const cancel = e => { if (e.pointerId === d.pointerId) stop(true); };
@@ -3561,13 +4070,19 @@ function startLayerDrag(ev, id) {
 }
 // Esc: the order does not change.
 function cancelLayerDrag() { if (drag && drag.kind === 'layer') drag.cancel(); }
-const layerDragIds = id => sel.includes(id) ? D.items.filter(it => sel.includes(it.id)).map(it => it.id) : [id];
-// gap: the place in the list (front first) before which the items go; it counts the moved items too.
-function moveLayers(ids, gap) {
+const layerDragIds = id => sel.includes(id) ? selInStack().map(it => it.id) : [id];
+// t: { parent (a group id or null), anchor (an item id, or null: into the group, in front of its items), front (in front
+// of the anchor, else behind it) }. The items keep their stack order and stay selected, and the canvas goes to their
+// level. One undo step; a group without items goes (change).
+function moveLayers(ids, t) {
   change(() => {
-    const list = [...D.items].reverse(), moved = list.filter(it => ids.includes(it.id)), rest = list.filter(it => !ids.includes(it.id));
-    const k = list.slice(0, gap).filter(it => !ids.includes(it.id)).length;
-    D.items = [...rest.slice(0, k), ...moved, ...rest.slice(k)].reverse();
+    sel = ids.slice(); entered = t.parent;
+    const set = new Set(ids), moved = [];
+    walkItems(it => { if (set.has(it.id)) moved.push(it); });
+    removeItems(set);
+    const p = t.parent ? byId(t.parent) : null, list = p ? p.items : D.items;
+    const i = t.anchor === null ? list.length : list.findIndex(it => it.id === t.anchor) + (t.front ? 1 : 0);
+    list.splice(i, 0, ...moved);
   });
 }
 function setFlag(id, k) { change(() => { const it = byId(id); if (it[k]) delete it[k]; else it[k] = true; }); }
@@ -3710,7 +4225,7 @@ function openExport() {
     const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' })), download: 'drawing.svg' });
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), URL_REVOKE_MS);
   };
-  openDlg('Export SVG', h('div', {}, h('p', { class: 'meta', text: D.w + ' × ' + D.h + ' ' + D.unit + ' (SVG: ' + rnd(D.w * EXPORT_UNIT[D.unit][1]) + ' × ' + rnd(D.h * EXPORT_UNIT[D.unit][1]) + ' ' + (EXPORT_UNIT[D.unit][0] || 'px') + '), ' + D.items.filter(i => !i.hidden).length + ' visible items. Hidden items are left out.' }), ta,
+  openDlg('Export SVG', h('div', {}, h('p', { class: 'meta', text: D.w + ' × ' + D.h + ' ' + D.unit + ' (SVG: ' + rnd(D.w * EXPORT_UNIT[D.unit][1]) + ' × ' + rnd(D.h * EXPORT_UNIT[D.unit][1]) + ' ' + (EXPORT_UNIT[D.unit][0] || 'px') + '), ' + countItems(true) + ' visible items. Hidden items are left out.' }), ta,
     h('p', { class: 'hint', text: 'In claude.ai, Download can be blocked: then use Copy.' })),
   [h('button', { type: 'button', class: 'btn', onclick: download }, 'Download'), h('button', { type: 'button', class: 'btn primary', onclick: copy }, 'Copy')]);
 }
@@ -3719,7 +4234,9 @@ function openKeys() {
   const groups = [
     ['Tools', [['V R E Y N L P B T', 'Select, rectangle, ellipse, triangle, polygon, line, path, pencil, text'], ['Shift+drag', 'Square, circle, 45° line, keep the ratio'],
       ['Enter, double-click', 'Finish a path; edit a text'], ['Esc', 'Cancel a drag, a path or a stroke']]],
-    ['Select', [['Click, Shift+click', 'Select, add to the selection'], ['Click the selection again', 'Rotate handles and rotation center (again: resize handles)'], ['Drag on the background', 'Select with a frame'], [M + '+A', 'Select all'], ['Esc', 'Clear the selection']]],
+    ['Select', [['Click, Shift+click', 'Select, add to the selection'], ['Click the selection again', 'Rotate handles and rotation center (again: resize handles)'], ['Drag on the background', 'Select with a frame'], [M + '+A', 'Select all (of the current level)'], ['Esc', 'Clear the selection; in a group: go up and select the group']]],
+    ['Groups', [[M + '+G', 'Group the selection'], [M + '+Shift+G', 'Ungroup'], ['Double-click, Enter', 'Go into the group (a click then selects its items)'], ['Esc, click on an empty part', 'Go up one level; go to the top level'],
+      ['Up, Down, Home, End (Layers)', 'Another row'], ['Right, Left (Layers)', 'Open, close a group row; first item, group around'], ['Enter, Space, F2 (Layers)', 'Select (Enter again: go into the group); rename']]],
     ['Edit', [['Del, Backspace', 'Delete the selection'], [M + '+D', 'Duplicate'], [M + '+] [ (+Shift)', 'Forward, backward (front, back)'], ['Alt+Up, Alt+Down', 'Forward, backward (Alt+Left, Alt+Right move like the arrows)'], ['Drag a layer row', 'Change the stack order'], [M + '+Z, ' + M + '+Shift+Z', 'Undo, redo']]],
     ['Move and size', [['Drag, Shift+drag', 'Move; move on one axis'], ['Arrows, Shift+arrows', 'Move a small step, a large step (1 px, 10 px as a round value in the drawing unit)']]],
     ['View', [['Space+drag, middle drag', 'Pan'], [M + '+wheel, ' + M + ' + / −', 'Zoom'], [M + '+0', 'Zoom 100 %'], ['G', 'Show or hide the grid'],
@@ -3745,13 +4262,14 @@ function onKey(ev) {
   const mod = ev.ctrlKey || ev.metaKey, k = ev.key;
   if (k === ' ' && (t === document.body || t === art || t === scroll)) { spaceDown = true; document.body.classList.add('pan-ready'); ev.preventDefault(); return; }
   // Comment mode does not edit the drawing: the edit keys do nothing (the view keys, Esc, ? and the tool keys work).
-  if (cmMode && !drag && (k.startsWith('Arrow') || k === 'Delete' || k === 'Backspace' || k === 'Enter' || (mod && /^[zZyda\]\[{}]$/.test(k)))) { ev.preventDefault(); return; }
+  if (cmMode && !drag && (k.startsWith('Arrow') || k === 'Delete' || k === 'Backspace' || k === 'Enter' || (mod && /^[zZydagG\]\[{}]$/.test(k)))) { ev.preventDefault(); return; }
   // During a drag, keys do not change the drawing or the view: the drag works with the state of its start.
   if (drag) { if (mod || k.startsWith('Arrow') || k === 'Delete' || k === 'Backspace') ev.preventDefault(); return; }
   if (mod && (k === 'z' || k === 'Z')) { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); return; }
   if (mod && k === 'y') { ev.preventDefault(); redo(); return; }
   if (mod && k === 'd') { ev.preventDefault(); duplicate(); return; }
-  if (mod && k === 'a') { ev.preventDefault(); sel = D.items.filter(it => !it.hidden && !it.locked).map(it => it.id); render(); return; }
+  if (mod && k === 'a') { ev.preventDefault(); sel = levelList().filter(it => !effHidden(it) && !effLocked(it)).map(it => it.id); render(); return; }   // the current level (M9)
+  if (mod && (k === 'g' || k === 'G')) { ev.preventDefault(); if (ev.shiftKey) ungroupSel(); else groupSel(); return; }
   if (mod && (k === ']' || k === '}')) { ev.preventDefault(); restack(ev.shiftKey ? 'front' : 'up'); return; }
   if (mod && (k === '[' || k === '{')) { ev.preventDefault(); restack(ev.shiftKey ? 'back' : 'down'); return; }
   if (mod && (k === '=' || k === '+')) { ev.preventDefault(); zoomStep(1); return; }
@@ -3764,16 +4282,18 @@ function onKey(ev) {
     if (k === 'Escape') { draft = null; hover = null; renderOverlay(); return; }
     if (k === 'Backspace' || k === 'Delete') { ev.preventDefault(); draft.pts.pop(); if (!draft.pts.length) draft = null; renderOverlay(); return; }
   }
-  if (k === 'Escape') { if (tool !== 'select') setTool('select'); else { sel = []; render(); } return; }
+  // Esc in a group goes up one level and selects the group (M9).
+  if (k === 'Escape') { if (tool !== 'select') setTool('select'); else if (entered) leaveGroup(); else { sel = []; render(); } return; }
   if (k === 'Delete' || k === 'Backspace') { ev.preventDefault(); removeSel(); return; }
-  if (k === 'Enter' && sel.length === 1 && !readOnly) { const it = byId(sel[0]); if (it.type === 'text' && !it.locked) editText(it.text, v => { if (byId(it.id)) change(() => { byId(it.id).text = v; }); else toast('Not done: the item is no longer there.'); }); return; }
+  if (k === 'Enter' && sel.length === 1 && (byId(sel[0]) || {}).type === 'group') { enterGroup(sel[0]); return; }   // as in Mini UI Designer: Enter goes into the container
+  if (k === 'Enter' && sel.length === 1 && !readOnly) { const it = byId(sel[0]); if (it.type === 'text' && !effLocked(it)) editText(it.text, v => { if (byId(it.id)) change(() => { byId(it.id).text = v; }); else toast('Not done: the item is no longer there.'); }); return; }
   // As in Mini UI Designer: Alt+Up and Alt+Down move the selection up or down in the stack (the Layers list).
   if (ev.altKey && (k === 'ArrowUp' || k === 'ArrowDown')) { ev.preventDefault(); if (sel.length) restack(k === 'ArrowUp' ? 'up' : 'down'); return; }
   if (k.startsWith('Arrow') && sel.length) {
     ev.preventDefault();
     const s = fromPx(ev.shiftKey ? NUDGE_BIG_PX : NUDGE_PX);
     const dx = k === 'ArrowLeft' ? -s : k === 'ArrowRight' ? s : 0, dy = k === 'ArrowUp' ? -s : k === 'ArrowDown' ? s : 0;
-    change(() => { for (const it of selItems()) if (!it.locked) moveItem(it, dx, dy); });
+    change(() => { for (const it of selItems()) if (!effLocked(it)) moveItem(it, dx, dy); });
     if (pivot) pivot = { x: rnd(pivot.x + dx), y: rnd(pivot.y + dy) };
     return;
   }
@@ -3821,7 +4341,8 @@ function buildChrome() {
     b.addEventListener('click', ev => {
       if (!sel.length) { toast('Select an item first.'); return; }
       const k = ev.shiftKey ? 'stroke' : 'fill';
-      change(() => { for (const it of selItems()) { it[k] = c; if (k === 'stroke' && c !== 'none' && !it.sw) it.sw = fromPx(DEFAULT_SW_PX); } });
+      // A group: all its items (M9). Locked items keep their paint (also in a group).
+      change(() => { for (const it of selItems().flatMap(leavesOf).filter(l => !effLocked(l))) { it[k] = c; if (k === 'stroke' && c !== 'none' && !it.sw) it.sw = fromPx(DEFAULT_SW_PX); } });
     });
     $('#swatches').append(b);
   }
@@ -3898,7 +4419,7 @@ async function start() {
   try {
     const schema = await store.get(SCHEMA_PATH);
     if (schema !== null) {
-      schemaWritten = schema && schema.version === SCHEMA_VERSION;   // a version 1 project gets version 2 at the first save
+      schemaWritten = schema && schema.version === SCHEMA_VERSION;   // a version 1 or 2 project gets version 3 at the first save
       const v = schema && schema.version;
       if (!Number.isInteger(v) || v < 1 || v > SCHEMA_VERSION) {
         readOnly = true;

@@ -52,7 +52,7 @@ class Layers(LayerBase):
         self.drag_row('a', 'd', 0.2)   # the back item onto the top half of the front row
         self.assertEqual(self.order(), 'bcda')
         self.assertEqual(self.js('undoStack.length'), n0 + 1)
-        self.assertEqual(self.js('sel'), [])   # a drag does not change the selection
+        self.assertEqual(self.js('sel'), ['a'])   # the moved item is selected (M9)
         self.page.keyboard.press('Control+z')
         self.assertEqual(self.order(), 'abcd')
 

@@ -10,7 +10,7 @@ SLOW_WRITE_MS = 1000
 
 
 class Sync(PageTest):
-    def start(self, schema=2, **kw):
+    def start(self, schema=3, **kw):   # the current version: no schema write before the first drawing write
         self.open({'gfx/drawing': INIT, 'meta/schema': {'version': schema}}, **kw)
 
     def ids(self):
@@ -59,7 +59,16 @@ class Sync(PageTest):
         self.page.wait_for_timeout(SAVE_WAIT_MS)
         self.assertEqual(self.js('__db.writes.length'), 0)
 
-    def test_version_1_project_gets_version_2(self):
+    def test_version_2_project_gets_version_3(self):
+        self.start(schema=2)
+        self.assertFalse(self.js('readOnly'))
+        self.js("sel = ['a']; render()")
+        self.page.focus('#art')
+        self.page.keyboard.press('ArrowRight')
+        self.page.wait_for_timeout(SAVE_WAIT_MS)
+        self.assertEqual(self.js("__db.docs['meta/schema']"), {'version': 3})   # groups (M9): an open page of version 2 goes read-only
+
+    def test_version_1_project_gets_version_3(self):
         v1 = {k: v for k, v in INIT.items() if k != 'unit'}
         self.open({'gfx/drawing': v1, 'meta/schema': {'version': 1}})
         self.assertFalse(self.js('readOnly'))
@@ -67,12 +76,12 @@ class Sync(PageTest):
         self.page.focus('#art')
         self.page.keyboard.press('ArrowRight')
         self.page.wait_for_timeout(SAVE_WAIT_MS)
-        self.assertEqual(self.js("__db.docs['meta/schema']"), {'version': 2})
+        self.assertEqual(self.js("__db.docs['meta/schema']"), {'version': 3})
         doc = self.js("__db.docs['gfx/drawing']")
         self.assertEqual((doc['unit'], doc['ratio'], doc['items'][0]['x']), ('px', 'free', 11))
 
     def test_unknown_version_is_read_only(self):
-        self.start(schema=3)
+        self.start(schema=4)
         self.assertTrue(self.js('readOnly'))
 
     def test_remote_write_without_view_keeps_view(self):
