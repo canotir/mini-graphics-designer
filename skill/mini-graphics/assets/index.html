@@ -702,7 +702,7 @@ function cleanView(raw, problems) {
 const ITEM_KEYS = {
   common: ['id', 'type', 'name', 'hidden', 'locked', 'fill', 'stroke', 'sw', 'opacity', 'fill_op', 'stroke_op', 'align', 'join', 'rot'],
   rect: ['x', 'y', 'w', 'h', 'rx'], ellipse: ['x', 'y', 'w', 'h'], triangle: ['x', 'y', 'w', 'h', 'rx'], polygon: ['x', 'y', 'w', 'h', 'n', 'rx'], line: ['x1', 'y1', 'x2', 'y2'],
-  path: ['pts', 'closed', 'smooth', 'rx'], text: ['x', 'y', 'text', 'size', 'font', 'weight', 'anchor'],
+  path: ['pts', 'closed', 'smooth', 'rx', 'rings'], text: ['x', 'y', 'text', 'size', 'font', 'weight', 'anchor'],
 };
 
 function cleanItem(it, i, seen, problems, unit) {
@@ -732,6 +732,14 @@ function cleanItem(it, i, seen, problems, unit) {
       o.closed = it.closed === true;
       if (it.smooth === true) o.smooth = true;   // false is left out
       else if (it.smooth !== undefined && it.smooth !== false) problems.push(where + ': smooth must be true or false.');
+      if (it.rings !== undefined) {   // extra closed rings (holes and more parts, M8): all points together are at most POINTS_MAX
+        const okRing = r => Array.isArray(r) && r.length >= 3 && r.every(p => Array.isArray(p) && p.length === 2 && isNum(p[0], -C, C) && isNum(p[1], -C, C));
+        const total = Array.isArray(it.rings) ? it.rings.reduce((n, r) => n + (Array.isArray(r) ? r.length : 0), o.pts.length) : 0;
+        if (!Array.isArray(it.rings) || !it.rings.every(okRing)) problems.push(where + ': rings must be a list of rings with 3 or more points [x, y]. They are left out.');
+        else if (total > POINTS_MAX) problems.push(where + ': pts and rings have more than ' + POINTS_MAX + ' points. The rings are left out.');
+        else if (!o.closed && it.rings.length) problems.push(where + ': rings are only for a closed path. They are left out.');
+        else if (it.rings.length) o.rings = it.rings.map(r => r.map(p => [rnd(p[0]), rnd(p[1])]));   // an empty list is left out
+      }
       break;
     case 'text':
       if (!need(['x', 'y'], -C, C)) return bad('x, y must be numbers.');
@@ -915,7 +923,7 @@ const rotCenter = it => it.type === 'text' ? [it.x, it.y] : centerOf(bboxOf(it))
 function bakeRot(it, deg, cx, cy) {
   const f = ([x, y]) => rotPt(x, y, cx, cy, deg).map(rnd);
   if (it.type === 'line') { [it.x1, it.y1] = f([it.x1, it.y1]); [it.x2, it.y2] = f([it.x2, it.y2]); }
-  else if (it.type === 'path') it.pts = it.pts.map(f);
+  else if (it.type === 'path') { it.pts = it.pts.map(f); if (it.rings) it.rings = it.rings.map(r => r.map(f)); }
 }
 function rotAttr(it) {
   if (!it.rot) return null;
@@ -941,7 +949,11 @@ function moveItem(it, dx, dy) {
   switch (it.type) {
     case 'rect': case 'ellipse': case 'triangle': case 'polygon': case 'text': it.x = rnd(it.x + dx); it.y = rnd(it.y + dy); break;
     case 'line': it.x1 = rnd(it.x1 + dx); it.y1 = rnd(it.y1 + dy); it.x2 = rnd(it.x2 + dx); it.y2 = rnd(it.y2 + dy); break;
-    case 'path': it.pts = it.pts.map(([x, y]) => [rnd(x + dx), rnd(y + dy)]); break;
+    case 'path': {
+      const f = ([x, y]) => [rnd(x + dx), rnd(y + dy)];
+      it.pts = it.pts.map(f); if (it.rings) it.rings = it.rings.map(r => r.map(f));
+      break;
+    }
   }
 }
 // Maps the geometry of orig from box ob to box nb (nb can be flipped: w or h below 0).
@@ -957,6 +969,7 @@ function scaleItem(it, orig, ob, nb) {
     case 'line': it.x1 = fx(orig.x1); it.y1 = fy(orig.y1); it.x2 = fx(orig.x2); it.y2 = fy(orig.y2); break;
     case 'path':
       it.pts = orig.pts.map(([x, y]) => [fx(x), fy(y)]);
+      if (orig.rings) it.rings = orig.rings.map(r => r.map(([x, y]) => [fx(x), fy(y)]));
       if (it.smooth) fitCurveBox(it, bboxOf(orig), fx, fy);
       break;
   }
@@ -972,7 +985,8 @@ function fitCurveBox(it, b0, fx, fy) {
     const b = bboxOf(it);
     if (Math.abs(b.x - t.x) <= tol && Math.abs(b.y - t.y) <= tol && Math.abs(b.w - t.w) <= tol && Math.abs(b.h - t.h) <= tol) return;
     const sx = b.w ? t.w / b.w : 1, sy = b.h ? t.h / b.h : 1;
-    it.pts = it.pts.map(([x, y]) => [rnd(t.x + (x - b.x) * sx), rnd(t.y + (y - b.y) * sy)]);
+    const f = ([x, y]) => [rnd(t.x + (x - b.x) * sx), rnd(t.y + (y - b.y) * sy)];
+    it.pts = it.pts.map(f); if (it.rings) it.rings = it.rings.map(r => r.map(f));
   }
 }
 
@@ -1095,17 +1109,25 @@ function curveD(it, pts, dr = 0) {
   if (it.rx > 0 && pts.length > 2) return roundD(pts, it.rx, closed, dr);
   return null;
 }
-// The curve data of a path: { d, segs, box }, kept for each pts array. All edits make a new pts array (move, scale,
+// The curve data of a path: { d, box }, kept for each pts array. All edits make a new pts array (move, scale,
 // turn, unit change, undo); the key also has the fields of the curve and the number and the ends of the points.
+// The extra rings (M8) get the same corner radius or smooth curve as pts, in the same path data.
 const pathCaches = new WeakMap();
 function pathCache(it) {
-  const p = it.pts, l = p[p.length - 1];
+  const p = it.pts, l = p[p.length - 1], rs = it.rings || null;
   const key = [it.closed, !!it.smooth, it.rx || 0, p.length, p[0][0], p[0][1], l[0], l[1]].join(' ');
   let c = pathCaches.get(p);
-  if (c && c.key === key) return c;
-  c = { key, d: null, segs: null, box: null };
-  if (it.smooth) { c.segs = smoothSegs(p, it.closed); c.box = boxOfSegs(c.segs); c.d = segsD(c.segs, p, it.closed); }
-  else { c.box = boxOfPts(p); if (it.rx > 0 && p.length > 2) c.d = roundD(p, it.rx, it.closed); }
+  if (c && c.key === key && c.rings === rs) return c;
+  c = { key, rings: rs, d: null, box: null };
+  const all = rs ? [p, ...rs] : [p];
+  if (it.smooth) {
+    const segs = all.map(q => smoothSegs(q, it.closed));
+    c.box = boxOfSegs(segs.flat()); c.d = all.map((q, i) => segsD(segs[i], q, it.closed)).join('');
+  } else {
+    c.box = boxOfPts(all.flat());
+    if (it.rx > 0 && (rs || p.length > 2)) c.d = all.map(q => roundD(q, it.rx, it.closed)).join('');
+    else if (rs) c.d = all.map(q => 'M' + q.map(ptD).join('L') + 'z').join('');   // rings need a path element
+  }
   pathCaches.set(p, c);
   return c;
 }
@@ -1136,7 +1158,9 @@ function geomEl(it) {
     case 'line': e = svgEl('line', { x1: it.x1, y1: it.y1, x2: it.x2, y2: it.y2, 'stroke-linecap': 'round' }); break;
     case 'path': {
       const d = curveD(it);
-      e = d ? svgEl('path', { d, ...j, 'stroke-linecap': 'round' }) : svgEl(it.closed ? 'polygon' : 'polyline', { points: it.pts.map(p => p.join(',')).join(' '), ...j, 'stroke-linecap': 'round' });
+      // Rings (M8): one path element with the even-odd rule, as fill and as clip (the clip path of an outline uses clip-rule).
+      const eo = it.rings ? { 'fill-rule': 'evenodd', 'clip-rule': 'evenodd' } : {};
+      e = d ? svgEl('path', { d, ...eo, ...j, 'stroke-linecap': 'round' }) : svgEl(it.closed ? 'polygon' : 'polyline', { points: it.pts.map(p => p.join(',')).join(' '), ...j, 'stroke-linecap': 'round' });
       break;
     }
     case 'text': {
@@ -1186,8 +1210,28 @@ function holeD(it, e) {
   }
   // Round corners: the arcs of the smaller shape have the same centers (radius e smaller at a convex corner, e larger at a concave one).
   // A smooth path: the curve through the moved points. e is a hairline, so the small difference to a true offset curve does not show.
+  if (it.type === 'path' && it.rings) return ringsHoleD(it, e);
   const pts = insetPts(it.type === 'path' ? it.pts : shapePoints(it), e);
   return curveD(it, pts, e) || 'M' + pts.map(p => p.join(' ')).join('L') + 'z';
+}
+// A point just inside a ring, near the center of its longest edge: not on another ring that touches this ring at a vertex.
+function ringTestPt(q) {
+  let best = 0, bl = -1;
+  q.forEach((p, i) => { const o = q[(i + 1) % q.length], l = Math.hypot(o[0] - p[0], o[1] - p[1]); if (l > bl) { bl = l; best = i; } });
+  const p = q[best], o = q[(best + 1) % q.length], sg = Math.sign(ringArea(q)) || 1;
+  // The inside is on the left of the edges (math orientation) for a ring with an area above 0: the left normal is (-dy, dx).
+  return [(p[0] + o[0]) / 2 - sg * (o[1] - p[1]) * INSIDE_STEP, (p[1] + o[1]) / 2 + sg * (o[0] - p[0]) * INSIDE_STEP];
+}
+// holeD of a path with rings: each ring moves by e into the filled area. A ring in an odd number of other rings is the
+// edge of a hole (even-odd rule), so it moves to its outside.
+function ringsHoleD(it, e) {
+  const all = [it.pts, ...it.rings];
+  return all.map((q, i) => {
+    const [tx, ty] = ringTestPt(q);
+    const depth = all.reduce((n, o, j) => n + (j !== i && ptInRing(o, tx, ty) ? 1 : 0), 0);
+    const ee = depth % 2 ? -e : e, pts = insetPts(q, ee);
+    return curveD({ ...it, rings: undefined, pts }, pts, ee) || 'M' + pts.map(p => p.join(' ')).join('L') + 'z';
+  }).join('');
 }
 
 // Builds the SVG element of one item. The outline on the center line is one element (the SVG stroke).
@@ -1236,6 +1280,384 @@ function exportSvg(d) {
   const open = ser.serializeToString(root).replace(/\/>$/, '>');
   const body = kids.map(e => ser.serializeToString(e).replace(' xmlns="' + NS + '"', ''));
   return [open, ...body.map(t => '  ' + t), '</svg>'].join('\n') + '\n';
+}
+
+// ================================================================ combine: boolean operations, convex hull, close path (M8)
+// Own implementation, no library. See README, "Combine".
+//
+// The boolean operations work on polygon rings in world coordinates (the turn of an item is applied). Curves (ellipses,
+// round corners, smooth paths) become points at most CURVE_TOL_PX (real size) from the curve. All operands go into one
+// planar arrangement:
+//  1. Snap all points to a grid: a power of 10 with at most SNAP_STEPS steps on half the joint box. The points become
+//     integers, so the tests below are exact in doubles. A power of 10 keeps decimal input values (100, 12.5, 0.1) as they are.
+//  2. Split the edges at all crossings, touching points and collinear overlaps. A snapped crossing point can make a new
+//     crossing, so the split repeats until no crossing is left.
+//  3. Join equal edges. Each edge keeps the winding change of each operand (shared edges and opposite edges add up).
+//  4. For each edge, a ray from its center gives the winding number of each operand on both sides (exact, with a
+//     half-open rule at vertices). The fill rule of the operand makes "inside" from it.
+//  5. An edge with the result inside on one side only is a result edge. It turns so that the result is on its left.
+//  6. Walk the result edges to closed rings. At a vertex with more edges, take the next edge clockwise: rings that touch
+//     at one point stay separate rings.
+// Union and intersection of N items are one pass over all N operands: the result is the same as a fold over the stack.
+
+const CURVE_TOL_PX = 0.05;       // a sampled curve is at most this far from the true curve, in px of real size: it does not show up to 800 % zoom (0.4 screen px)
+const CURVE_SEGS_MAX = 256;      // at most this many segments on a full turn: a very large circle keeps a point count in the limits (then the error is 0.0075 % of the radius)
+const BEZ_DEPTH_MAX = 10;        // a smooth path segment splits into 2^10 parts at most: a bad curve cannot stop the page
+const SNAP_STEPS = 2 ** 23;      // half the joint box has at most this many grid steps: doubled coordinates then differ by less than 2^25 + 8, and cross products (about 2^50) are exact in doubles
+const CUTS_MAX = 20 * POINTS_MAX;   // work budget: more split points than this make a result far above POINTS_MAX, so the operation stops early ("too complex")
+const COMBINE_BUDGET_MS = 1500;  // work budget in time: the page does not freeze longer than this; the operation then stops ("too complex")
+const BUDGET_CHECK_STEPS = 1024; // the time budget is read once in this many loop steps (performance.now has a cost)
+const INSIDE_STEP = 1e-6;        // a test point for the ring depth: this part of the edge length into the ring from the edge center
+const SPLIT_ROUNDS_MAX = 12;     // rounds of the edge split; more rounds mean that the snapped points do not settle (this does not occur in practice)
+const COMBINE_OPS = {            // the boolean operations: [button label, button title]
+  union: ['Union', 'All selected shapes together, as one item'],
+  intersect: ['Intersect', 'Only the area that all selected shapes cover'],
+  front: ['Front − back', 'The frontmost shape minus all other selected shapes'],
+  back: ['Back − front', 'The backmost shape minus all other selected shapes'],
+};
+
+// The even-odd test of one point against one ring (a list of points).
+function ptInRing(ring, x, y) {
+  let c = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < xj + (y - yj) * (xi - xj) / (yi - yj)) c = !c;
+  }
+  return c;
+}
+// The signed area of a ring (shoelace): above 0 for counter-clockwise in math orientation (clockwise on the screen).
+function ringArea(r) {
+  let a = 0;
+  for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; }
+  return a / 2;
+}
+
+// Adds the points of a circular arc (center c, radius r, from angle a0 by da) to out, without the start point.
+function arcTo(out, c, r, a0, da, tol) {
+  const step = Math.max(2 * Math.acos(clamp(1 - tol / r, -1, 1)), 2 * Math.PI / CURVE_SEGS_MAX);
+  const n = Math.max(1, Math.ceil(Math.abs(da) / step));
+  for (let i = 1; i <= n; i++) { const a = a0 + da * i / n; out.push([c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)]); }
+}
+// Adds the points of a cubic Bézier segment to out, without the start point. A part is flat when both control points
+// are at most tol from its chord: the curve is in the hull of its control points, so it is then at most tol from the chord.
+function bezTo(out, s, tol, depth = 0) {
+  const [p0, c1, c2, p3] = s;
+  const dx = p3[0] - p0[0], dy = p3[1] - p0[1], l2 = dx * dx + dy * dy;
+  const dist = c => { const t = l2 ? clamp(((c[0] - p0[0]) * dx + (c[1] - p0[1]) * dy) / l2, 0, 1) : 0; return Math.hypot(c[0] - p0[0] - t * dx, c[1] - p0[1] - t * dy); };
+  if (depth >= BEZ_DEPTH_MAX || Math.max(dist(c1), dist(c2)) <= tol) { out.push(p3); return; }
+  const m = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];   // de Casteljau at t = 0.5
+  const a = m(p0, c1), b = m(c1, c2), c = m(c2, p3), d = m(a, b), e = m(b, c), f = m(d, e);
+  bezTo(out, [p0, a, d, f], tol, depth + 1); bezTo(out, [f, e, c, p3], tol, depth + 1);
+}
+// The points of a polyline or polygon with its round corners (rx) or its smooth curve, sampled with the tolerance tol.
+function sampleLine(pts, closed, rx, smooth, tol) {
+  if (smooth) {
+    const segs = smoothSegs(pts, closed);
+    if (!segs.length) return dedupPts(pts, closed);
+    const out = [segs[0][0]];
+    for (const s of segs) bezTo(out, s, tol);
+    if (closed) out.pop();   // the last point is the first point
+    return out;
+  }
+  const q = dedupPts(pts, closed);
+  if (!(rx > 0) || q.length < 3) return q;
+  const out = [];
+  roundCorners(q, rx, closed).forEach((c, i) => {
+    if (c.p) { out.push(c.p); return; }
+    // The arc center is on the bisector of the corner, at the distance hypot(t, r) from the corner point.
+    const p = q[i], t = Math.hypot(c.a[0] - p[0], c.a[1] - p[1]);
+    const ua = [(c.a[0] - p[0]) / t, (c.a[1] - p[1]) / t], ub = [(c.b[0] - p[0]) / t, (c.b[1] - p[1]) / t];
+    const bl = Math.hypot(ua[0] + ub[0], ua[1] + ub[1]), k = Math.hypot(t, c.r) / bl;
+    const ctr = [p[0] + (ua[0] + ub[0]) * k, p[1] + (ua[1] + ub[1]) * k];
+    const a0 = Math.atan2(c.a[1] - ctr[1], c.a[0] - ctr[0]);
+    let da = Math.atan2(c.b[1] - ctr[1], c.b[0] - ctr[0]) - a0;
+    if (da > Math.PI) da -= 2 * Math.PI; else if (da < -Math.PI) da += 2 * Math.PI;   // the short way: an arc is less than half a turn
+    out.push(c.a); arcTo(out, ctr, c.r, a0, da, tol);
+  });
+  return out;
+}
+// The shape of an item as rings of points in world coordinates (the turn applied). Closed shapes give closed rings;
+// a line, an open path and text give the points of their line or box (for the convex hull).
+function worldRings(it, tol) {
+  let rings;
+  switch (it.type) {
+    case 'rect': rings = [sampleLine([[it.x, it.y], [it.x + it.w, it.y], [it.x + it.w, it.y + it.h], [it.x, it.y + it.h]], true, rectR(it), false, tol)]; break;
+    case 'ellipse': {
+      // The chord error of a parameter step da is at most max(rx, ry) * da² / 8, as on a circle with the larger radius.
+      // The samples start at the world angle 0 (local angle -rot): a turned copy of a circle gets the same points, so a
+      // boolean operation of the two makes no slivers.
+      const rx = it.w / 2, ry = it.h / 2, cx = it.x + rx, cy = it.y + ry, r = [];
+      const out = []; arcTo(out, [0, 0], Math.max(rx, ry), -(it.rot || 0) * RAD_PER_DEG, 2 * Math.PI, tol);
+      for (const [x, y] of out) { const a = Math.atan2(y, x); r.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]); }
+      rings = [r];
+      break;
+    }
+    case 'triangle': case 'polygon': rings = [sampleLine(shapePoints(it), true, it.rx, false, tol)]; break;
+    case 'path': rings = [it.pts, ...(it.rings || [])].map(q => sampleLine(q, it.closed, it.rx, !!it.smooth, tol)); break;
+    case 'line': rings = [[[it.x1, it.y1], [it.x2, it.y2]]]; break;
+    case 'text': { const b = bboxOf(it); rings = [[[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]]]; break; }
+    default: rings = [];
+  }
+  if (it.rot) { const [cx, cy] = rotCenter(it); rings = rings.map(q => q.map(([x, y]) => rotPt(x, y, cx, cy, it.rot))); }
+  return rings;
+}
+
+// The core: operands [{ rings, evenodd }] and a test keep(ins) on the set ins of the operand numbers that contain a point.
+// Returns the result rings in world coordinates: outer rings with an area above 0 (ringArea), holes below 0.
+// tol: the sampling tolerance; a ring with an area of at most its length x tol is a sliver of two samplings of the same
+// curve, and it goes. Throws 'too complex' when the work passes CUTS_MAX or COMBINE_BUDGET_MS.
+function clipRings(operands, keep, tol = 0) {
+  const t0 = performance.now();
+  let steps = 0;
+  const budget = () => { if (++steps % BUDGET_CHECK_STEPS === 0 && performance.now() - t0 > COMBINE_BUDGET_MS) throw new Error('too complex'); };
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const op of operands) for (const r of op.rings) for (const [x, y] of r) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  const half = Math.max(x1 - x0, y1 - y0) / 2;
+  if (!(half > 0) || !Number.isFinite(half)) return [];
+  const g = Math.pow(DECIMAL, Math.ceil(Math.log10(half / SNAP_STEPS)));   // the grid step
+  const OX = Math.round((x0 + x1) / 2 / g), OY = Math.round((y0 + y1) / 2 / g);   // the grid point at the box center: the integers stay small
+  const less = (p, q) => p[0] < q[0] || (p[0] === q[0] && p[1] < q[1]);
+  const same = (p, q) => p[0] === q[0] && p[1] === q[1];
+  // An edge: a, b (a before b in x, then y), k (the operand), d (+1: the ring goes from a to b, -1: from b to a).
+  const edge = (p, q, k, d) => less(p, q) ? { a: p, b: q, k, d } : { a: q, b: p, k, d: -d };
+  let edges = [];
+  operands.forEach((op, k) => {
+    for (const r of op.rings) {
+      const q = r.map(([x, y]) => [Math.round(x / g) - OX, Math.round(y / g) - OY]);
+      for (let i = 0; i < q.length; i++) { const p = q[i], n = q[(i + 1) % q.length]; if (!same(p, n)) edges.push(edge(p, n, k, 1)); }
+    }
+  });
+  const orient = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  // r is on the segment a-b (collinear), and not an end point.
+  const inner = (e, r) => !same(r, e.a) && !same(r, e.b) && Math.min(e.a[0], e.b[0]) <= r[0] && r[0] <= Math.max(e.a[0], e.b[0]) && Math.min(e.a[1], e.b[1]) <= r[1] && r[1] <= Math.max(e.a[1], e.b[1]);
+  for (let round = 0; ; round++) {
+    const cuts = new Map();
+    let nCuts = 0;
+    const cut = (i, p) => {
+      const e = edges[i]; if (same(p, e.a) || same(p, e.b)) return;
+      if (++nCuts > CUTS_MAX) throw new Error('too complex');
+      if (!cuts.has(i)) cuts.set(i, []); cuts.get(i).push(p);
+    };
+    // Sweep on x: only edges with overlapping x ranges can meet.
+    const order = edges.map((e, i) => i).sort((i, j) => edges[i].a[0] - edges[j].a[0]);
+    for (let s = 0; s < order.length; s++) {
+      const i = order[s], e = edges[i], ey0 = Math.min(e.a[1], e.b[1]), ey1 = Math.max(e.a[1], e.b[1]);
+      for (let t = s + 1; t < order.length && edges[order[t]].a[0] <= e.b[0]; t++) {
+        const j = order[t], f = edges[j];
+        budget();
+        if (Math.max(f.a[1], f.b[1]) < ey0 || Math.min(f.a[1], f.b[1]) > ey1) continue;
+        const o1 = orient(e.a, e.b, f.a), o2 = orient(e.a, e.b, f.b), o3 = orient(f.a, f.b, e.a), o4 = orient(f.a, f.b, e.b);
+        if (o1 === 0 && inner(e, f.a)) cut(i, f.a);
+        if (o2 === 0 && inner(e, f.b)) cut(i, f.b);
+        if (o3 === 0 && inner(f, e.a)) cut(j, e.a);
+        if (o4 === 0 && inner(f, e.b)) cut(j, e.b);
+        if (Math.sign(o1) * Math.sign(o2) < 0 && Math.sign(o3) * Math.sign(o4) < 0) {
+          const u = o3 / (o3 - o4), p = [Math.round(e.a[0] + u * (e.b[0] - e.a[0])), Math.round(e.a[1] + u * (e.b[1] - e.a[1]))];
+          cut(i, p); cut(j, p);
+        }
+      }
+    }
+    if (!cuts.size) break;
+    if (round >= SPLIT_ROUNDS_MAX) throw new Error('too complex');   // the snapped points do not settle
+    const next = [];
+    edges.forEach((e, i) => {
+      const cs = cuts.get(i);
+      if (!cs) { next.push(e); return; }
+      const dx = e.b[0] - e.a[0], dy = e.b[1] - e.a[1], along = p => (p[0] - e.a[0]) * dx + (p[1] - e.a[1]) * dy;
+      const chain = [e.a, ...cs.sort((p, q) => along(p) - along(q)), e.b];
+      for (let m = 0; m + 1 < chain.length; m++) if (!same(chain[m], chain[m + 1])) next.push(edge(chain[m], chain[m + 1], e.k, e.d));
+    });
+    edges = next;
+  }
+  // Join equal edges: ds holds [operand, winding change] pairs. An edge without a change is not a border of any operand.
+  const joined = new Map();
+  for (const e of edges) {
+    const key = e.a[0] + ',' + e.a[1] + ',' + e.b[0] + ',' + e.b[1];
+    let u = joined.get(key);
+    if (!u) joined.set(key, u = { a: e.a, b: e.b, w: new Map() });
+    u.w.set(e.k, (u.w.get(e.k) || 0) + e.d);
+  }
+  const U = [];
+  for (const u of joined.values()) { const ds = [...u.w].filter(([, d]) => d); if (ds.length) U.push({ a: u.a, b: u.b, ds }); }
+  if (!U.length) return [];
+  // Strips on y: a ray at height y meets only the edges in the strip of y.
+  const ny = Math.max(1, Math.ceil(Math.sqrt(U.length)));
+  let Y0 = Infinity, Y1 = -Infinity;
+  for (const u of U) { Y0 = Math.min(Y0, u.a[1], u.b[1]); Y1 = Math.max(Y1, u.a[1], u.b[1]); }
+  const sh = Math.max(1, (Y1 - Y0) / ny), strips = Array.from({ length: ny }, () => []);
+  const stripOf = y => clamp(Math.floor((y - Y0) / sh), 0, ny - 1);
+  U.forEach((u, i) => { for (let s = stripOf(Math.min(u.a[1], u.b[1])); s <= stripOf(Math.max(u.a[1], u.b[1])); s++) strips[s].push(i); });
+  for (const st of strips) st.sort((i, j) => U[j].b[0] - U[i].b[0]);   // right end first (b has the larger x): a ray to +x stops at the first edge left of it
+  const inside = (k, w) => operands[k].evenodd ? Math.abs(w) % 2 === 1 : w !== 0;
+  const res = [];   // result edges [from, to]
+  U.forEach((u, i) => {
+    // The ray goes from the edge center (doubled coordinates: integers) to +x, at a height a little more than the center
+    // (half-open rule: a vertex on the ray counts as below it). Without the edge itself, it gives the winding number
+    // on the +x side of the edge (on the +y side for a horizontal edge): the left side of a-b when b is not lower than a.
+    const mx = u.a[0] + u.b[0], my = u.a[1] + u.b[1], w = new Map();
+    for (const j of strips[stripOf(my / 2)]) {
+      const f = U[j];
+      if (2 * f.b[0] < mx) break;   // this edge and all after it are left of the center
+      budget();
+      if (j === i) continue;
+      const ay = 2 * f.a[1], by = 2 * f.b[1];
+      if ((ay <= my) === (by <= my)) continue;
+      const s = (2 * f.b[0] - 2 * f.a[0]) * (my - ay) - (by - ay) * (mx - 2 * f.a[0]);
+      const dir = ay <= my ? (s > 0 ? 1 : 0) : (s < 0 ? -1 : 0);
+      if (dir) for (const [k, d] of f.ds) w.set(k, (w.get(k) || 0) + dir * d);
+    }
+    // Winding on the left of a-b minus winding on its right: the winding change d of the edge.
+    const leftSide = u.b[1] <= u.a[1], insL = new Set(), insR = new Set();
+    const ks = new Set([...w.keys(), ...u.ds.map(([k]) => k)]), dOf = new Map(u.ds);
+    for (const k of ks) {
+      const w0 = w.get(k) || 0, d = dOf.get(k) || 0;
+      const wl = leftSide ? w0 : w0 + d, wr = leftSide ? w0 - d : w0;
+      if (inside(k, wl)) insL.add(k);
+      if (inside(k, wr)) insR.add(k);
+    }
+    const kl = keep(insL), kr = keep(insR);
+    if (kl !== kr) res.push(kl ? [u.a, u.b] : [u.b, u.a]);
+  });
+  // Walk the result edges. Arriving at v from u, take the outgoing edge that is first clockwise from the direction v to u
+  // (the largest counter-clockwise angle): it borders the same piece of the result.
+  const key = p => p[0] + ',' + p[1], outs = new Map();
+  const R = res.map(([p, q]) => ({ p, q, used: false }));
+  for (const e of R) { const k = key(e.p); if (!outs.has(k)) outs.set(k, []); outs.get(k).push(e); }
+  const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
+  const rings = [], walked = [];
+  for (const start of R) {
+    if (start.used) continue;
+    const ring = [];
+    let e = start;
+    while (!e.used) {
+      e.used = true; ring.push(e.p);
+      const v = e.q, r = [e.p[0] - v[0], e.p[1] - v[1]];
+      const half = c => (cross(r, c) > 0 || (cross(r, c) === 0 && r[0] * c[0] + r[1] * c[1] > 0)) ? 0 : 1;
+      let best = null, bc = null, bh = 0;
+      for (const f of outs.get(key(v)) || []) {
+        const c = [f.q[0] - v[0], f.q[1] - v[1]], hc = half(c);
+        if (!best || hc > bh || (hc === bh && cross(bc, c) > 0)) { best = f; bc = c; bh = hc; }
+      }
+      if (!best) break;
+      e = best;
+    }
+    walked.push(ring);
+  }
+  // Remove points on a straight run (exact on the grid). A vertex that the rings visit two or more times (a touching
+  // point) stays: without it, a ring would cut the corner of the other visit.
+  const visits = new Map();
+  for (const r of walked) for (const p of r) visits.set(key(p), (visits.get(key(p)) || 0) + 1);
+  for (const ring of walked) {
+    let q = ring, changed = true;
+    while (changed && q.length > 2) {
+      changed = false;
+      const kept = q.filter((p, i) => {
+        const a = q[(i - 1 + q.length) % q.length], b = q[(i + 1) % q.length];
+        const straight = orient(a, p, b) === 0 && (p[0] - a[0]) * (b[0] - p[0]) + (p[1] - a[1]) * (b[1] - p[1]) > 0;
+        return !straight || visits.get(key(p)) > 1;
+      });
+      if (kept.length !== q.length) { q = kept; changed = true; }
+    }
+    // Back to drawing units. rnd (14 digits) can join near points at very large coordinates: such points and rings go.
+    const out = dedupPts(q.map(([X, Y]) => [rnd((X + OX) * g), rnd((Y + OY) * g)]), true);
+    if (out.length < 3) continue;
+    const len = out.reduce((n, p, i) => { const o = out[(i + 1) % out.length]; return n + Math.hypot(o[0] - p[0], o[1] - p[1]); }, 0);
+    if (Math.abs(ringArea(out)) <= len * tol) continue;   // a sliver: narrower than about 2 x tol on average
+    rings.push(out);
+  }
+  return rings;
+}
+
+// Andrew's monotone chain. Returns the hull corners counter-clockwise in math orientation, without points on an edge.
+function convexHull(pts) {
+  const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return p;
+  const turn = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower = [], upper = [];
+  for (const q of p) { while (lower.length >= 2 && turn(lower[lower.length - 2], lower[lower.length - 1], q) <= 0) lower.pop(); lower.push(q); }
+  for (const q of p.reverse()) { while (upper.length >= 2 && turn(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop(); upper.push(q); }
+  return lower.slice(0, -1).concat(upper.slice(0, -1));
+}
+
+// The selected items in stack order (back first).
+const selInStack = () => { const ids = new Set(sel); return D.items.filter(it => ids.has(it.id)); };
+// Why the items cannot take part in a boolean operation, or '' when they can.
+function combineWhy(items) {
+  if (readOnly) return 'Read-only: this page cannot change the drawing.';
+  if (items.length < 2) return 'Select 2 or more closed shapes.';
+  if (items.some(it => it.type === 'text')) return 'Text cannot take part: only closed shapes can.';
+  if (items.some(it => !isClosed(it))) return 'Lines and open paths cannot take part: only closed shapes can. Close an open path first (Close path).';
+  if (items.some(it => it.hidden)) return 'Hidden items cannot take part: show them in Layers first.';
+  if (items.some(it => it.locked)) return 'Locked items cannot take part: unlock them in Layers first.';
+  return '';
+}
+// The paint of a result path from its source item. A path has round joins by default: a source with spiked corners keeps them.
+function paintOf(src) {
+  const o = { fill: src.fill, stroke: src.stroke, sw: src.sw, opacity: src.opacity };
+  for (const k of ['fill_op', 'stroke_op', 'align']) if (src[k] !== undefined) o[k] = src[k];
+  const j = CORNER_TYPES.includes(src.type) ? src.join || defaultJoin(src.type) : defaultJoin('path');
+  if (j !== defaultJoin('path')) o.join = j;
+  return o;
+}
+// Union, intersection, front minus back, back minus front of the selected closed shapes. The result is one closed path
+// (with rings for holes and more parts) in the stack place of its source item, with the paint of that item:
+// the frontmost item for "front − back", else the backmost item. The selected items go. One undo step.
+function combine(op) {
+  const items = selInStack(), why = combineWhy(items);
+  if (why) { toast('Not done: ' + why); return; }
+  const tol = lim(CURVE_TOL_PX), K = items.length;
+  // A path with rings shows with the even-odd rule; all other shapes with the SVG default (nonzero): the result follows what shows.
+  const operands = items.map(it => ({ rings: worldRings(it, tol), evenodd: !!it.rings }));
+  const keep = { union: s => s.size > 0, intersect: s => s.size === K, front: s => s.has(K - 1) && s.size === 1, back: s => s.has(0) && s.size === 1 }[op];
+  let rings;
+  try { rings = clipRings(operands, keep, tol); } catch (e) { toast('Not done: the shapes are too complex for this operation (too many crossings).'); return; }
+  if (!rings.length) { toast('Not done: the result is empty.'); return; }
+  const n = rings.reduce((s, r) => s + r.length, 0);
+  if (n > POINTS_MAX) { toast('Not done: the result has ' + n + ' points (at most ' + POINTS_MAX + ').'); return; }
+  rings.sort((a, b) => ringArea(b) - ringArea(a));   // pts is the largest outer ring
+  const src = op === 'front' ? items[K - 1] : items[0];
+  const res = { id: newId('path'), type: 'path', pts: rings[0], closed: true, ...paintOf(src) };
+  if (rings.length > 1) res.rings = rings.slice(1);
+  change(() => {
+    const ids = new Set(items.map(it => it.id));
+    D.items = D.items.flatMap(it => it.id === src.id ? [res] : ids.has(it.id) ? [] : [it]);
+    sel = [res.id];
+  });
+}
+function hullWhy(items) {
+  if (readOnly) return 'Read-only: this page cannot change the drawing.';
+  if (!items.length) return 'Select one or more items.';
+  if (items.some(it => it.hidden)) return 'Hidden items cannot take part: show them in Layers first.';
+  return '';
+}
+// The convex hull of all points of the selected items (curves sampled, text: its box) as a new closed path. As with
+// "Create boundary" in common editors, the items stay. The hull goes directly behind the backmost item and takes its paint
+// (the paint of a new shape when that item is not a closed shape). The outline width does not count.
+function hullSel() {
+  const items = selInStack(), why = hullWhy(items);
+  if (why) { toast('Not done: ' + why); return; }
+  const hull = convexHull(items.flatMap(it => worldRings(it, lim(CURVE_TOL_PX)).flat())).map(p => p.map(rnd));
+  if (hull.length < 3 || !ringArea(hull)) { toast('Not done: all points are on one line, so the hull has no area.'); return; }
+  if (hull.length > POINTS_MAX) { toast('Not done: the hull has ' + hull.length + ' points (at most ' + POINTS_MAX + ').'); return; }
+  const back = items[0], res = { id: newId('path'), type: 'path', pts: hull, closed: true, ...(isClosed(back) ? paintOf(back) : { ...defaultsFor('rect'), opacity: 1 }) };
+  change(() => { D.items.splice(D.items.findIndex(it => it.id === back.id), 0, res); sel = [res.id]; });
+}
+// An open path closes when it has 3 or more different points that enclose an area. A line has 2 points only.
+const closable = it => it.type === 'path' && !it.closed && dedupPts(it.pts, true).length >= 3 && ringArea(it.pts) !== 0;
+function closeWhy(items) {
+  if (readOnly) return 'Read-only: this page cannot change the drawing.';
+  const open = items.filter(closable);
+  if (!open.length) return items.some(it => it.type === 'line') ? 'A line has 2 points: it cannot enclose an area. Draw a closed shape with the Path tool.' : 'Select an open path with 3 or more different points that are not on one line.';
+  if (open.every(it => it.locked)) return 'Locked items do not change: unlock them in Layers first.';
+  return '';
+}
+// Closes the selected open paths (not locked) in one undo step. The paint stays.
+function closeSel() {
+  const items = selItems(), why = closeWhy(items);
+  if (why) { toast('Not done: ' + why); return; }
+  const ids = items.filter(it => closable(it) && !it.locked).map(it => it.id), skipped = items.filter(it => closable(it) && it.locked).length;
+  change(() => { for (const id of ids) byId(id).closed = true; });
+  if (skipped) toast(skipped + (skipped === 1 ? ' locked path was' : ' locked paths were') + ' not closed: unlock them in Layers first.');
 }
 
 // ================================================================ state
@@ -2754,6 +3176,7 @@ function setUnit(u) {
   for (const it of D.items) {
     for (const k of ['x', 'y', 'w', 'h', 'rx', 'x1', 'y1', 'x2', 'y2', 'size', 'sw']) if (typeof it[k] === 'number') it[k] = cv(it[k]);
     if (it.pts) it.pts = it.pts.map(([x, y]) => [cv(x), cv(y)]);
+    if (it.rings) it.rings = it.rings.map(r => r.map(([x, y]) => [cv(x), cv(y)]));
   }
   for (const axis of ['x', 'y']) D.guides[axis] = D.guides[axis].map(g => ({ ...g, pos: cv(g.pos) }));
   V.grid_px = rnd(fromPx(DEFAULT_GRID_PX, u) * UNITS[u]);   // a unit change sets a round grid step in the new unit
@@ -2793,7 +3216,7 @@ function setProp(id, k, v) {
     const it = byId(id); if (!it) return;
     it[k] = v;
     if (k === 'stroke' && v !== 'none' && !it.sw) it.sw = fromPx(DEFAULT_SW_PX);
-    if (k === 'closed' && !v) delete it.align;   // an open path has its outline on the center line only
+    if (k === 'closed' && !v) { delete it.align; delete it.rings; }   // an open path has its outline on the center line only, and no rings
   });
 }
 
@@ -2830,6 +3253,7 @@ function renderInspect() {
     const gb = geometryBlock(items);
     gb.append(h('div', { class: 'fgrid' }, rotateByField()));
     pane.append(h('div', { class: 'insp-name', text: items.length + ' items' }), gb,
+      h('div', { class: 'grp', text: 'Combine' }), combineActs(items),
       h('div', { class: 'grp', text: 'Actions' }), arrangeActs(),
       h('div', { class: 'grp', text: 'Align' }), alignActs());
     return;
@@ -2859,11 +3283,13 @@ function renderInspect() {
   if (it.type === 'line') { nf('x1', 'X1'); nf('y1', 'Y1'); nf('x2', 'X2'); nf('y2', 'Y2'); }
   if (it.type === 'text') { nf('x', 'Anchor X'); nf('y', 'Base line Y'); }
   if (it.type === 'path') {
-    const cl = h('input', { type: 'checkbox', checked: it.closed, disabled: readOnly });
+    // A path with rings (holes, more parts) must stay closed.
+    const cl = h('input', { type: 'checkbox', checked: it.closed, disabled: readOnly || !!it.rings, title: it.rings ? 'A path with rings (holes or more parts) stays closed.' : null });
     cl.addEventListener('change', () => setProp(id, 'closed', cl.checked));
     const sm = h('input', { type: 'checkbox', checked: !!it.smooth, disabled: readOnly });
     sm.addEventListener('change', () => setOpt(id, 'smooth', sm.checked, false));
-    g.append(h('div', { class: 'fld' }, it.pts.length + ' points', h('span', { class: 'clr' }, h('label', {}, cl, 'Closed'),
+    const np = it.pts.length + (it.rings || []).reduce((n, r) => n + r.length, 0);
+    g.append(h('div', { class: 'fld' }, np + ' points' + (it.rings ? ', ' + (it.rings.length + 1) + ' rings' : ''), h('span', { class: 'clr' }, h('label', {}, cl, 'Closed'),
       h('label', { title: 'A smooth curve through the points. A smooth path ignores the corner radius.' }, sm, 'Smooth'))));
   }
   pane.append(g);
@@ -2985,8 +3411,23 @@ function arrangeActs() {
       h('span', { text: 'Order' }), h('div', { class: 'acts' },
         b('Front', 'Bring to front (' + MOD + '+Shift+])', () => restack('front')), b('Forward', 'Bring forward (' + MOD + '+])', () => restack('up')),
         b('Backward', 'Send backward (' + MOD + '+[)', () => restack('down')), b('Back', 'Send to back (' + MOD + '+Shift+[)', () => restack('back'))),
-      h('span', { text: 'Edit' }), h('div', { class: 'acts' }, b('Duplicate', 'Duplicate (' + MOD + '+D)', duplicate))),
+      h('span', { text: 'Edit' }), h('div', { class: 'acts' }, b('Duplicate', 'Duplicate (' + MOD + '+D)', duplicate)),
+      h('span', { text: 'Shape' }), shapeActs()),
     h('div', { class: 'act-del' }, b('Delete', 'Delete (Del)', removeSel, true)));
+}
+// A button that is off with the reason as its title (as in Mini UI Designer).
+const whyBtn = (label, title, why, fn, act) => h('button', { type: 'button', class: 'btn sm', 'data-act': act, title: why || title, disabled: !!why, onclick: fn }, label);
+// Boolean operations on 2 or more closed shapes (M8).
+function combineActs(items) {
+  const why = combineWhy(items);
+  return h('div', {}, h('div', { class: 'acts' }, ...Object.entries(COMBINE_OPS).map(([op, [label, title]]) => whyBtn(label, title, why, () => combine(op), op))),
+    why ? null : h('p', { class: 'hint', text: 'The result is one path. It takes the paint and the stack place of the backmost item (of the frontmost item for Front − back).' }));
+}
+// Convex hull for all selections; Close path when the selection has an open path or a line.
+function shapeActs() {
+  const items = selItems();
+  return h('div', { class: 'acts' }, whyBtn('Convex hull', 'A new closed path around all points of the selection. The items stay.', hullWhy(items), hullSel, 'hull'),
+    items.some(it => it.type === 'line' || (it.type === 'path' && !it.closed)) ? whyBtn('Close path', 'Join the last point of each open path to its first point', closeWhy(items), closeSel, 'close') : null);
 }
 function alignActs() {
   const b = (label, mode) => h('button', { type: 'button', class: 'btn sm', disabled: readOnly, onclick: () => align(mode) }, label);
