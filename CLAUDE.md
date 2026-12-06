@@ -53,7 +53,9 @@ The version number is in these locations. Change all of them for each release.
 | `README.md` | Line `Status: version …` | `version 0.2.0` |
 | `docs/specification.md` | Line `Version: …` | `Version: 0.2.0.` |
 
-On the `dev` branch, the versions can have the suffix `-dev` (for example `0.2.0-dev`). For a release, remove the suffix before you merge into `main`.
+On the `dev` branch, the versions can have the suffix `-dev` (for example `0.2.0-dev`). For a release, remove the suffix before you merge into `main`. The installer prompt uses only release tags, so it never installs a branch.
+
+The installer prompt in the README has no version number: it takes the newest release tag.
 
 Procedure:
 

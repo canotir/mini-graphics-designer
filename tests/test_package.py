@@ -20,7 +20,8 @@ META_TAG_MAX_LINE = 15                 # jelk package layout 2, section 3
 DESCRIPTION_MAX_CHARS = 200            # jelk package layout 2, section 4.1 (limit of claude.ai)
 SEMVER_RE = r'\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?'
 # The page calls only window.claude.use('db'), so the skill declares only the database.
-CAPABILITIES = {'db': {'rules': [{'path': '', 'read': 'view', 'write': 'owner'}]}}
+# user is declared as in Mini UI Designer and as the capability guide tells; the page uses only db.
+CAPABILITIES = {'db': {'rules': [{'path': '', 'read': 'view', 'write': 'owner'}]}, 'user': {}}
 # Files of the skill folder. The installer zips the full folder, so no other file is allowed.
 SKILL_FILES = sorted(['SKILL.md', 'assets/index.html', 'references/data-notes.md', 'references/integration.md', 'scripts/page_check.py'])
 # Other places in the page that hold the version: (description, regular expression with one group).
@@ -67,7 +68,7 @@ class SkillFolder(unittest.TestCase):
     def test_exact_files(self):
         self.assertEqual(skill_files(), SKILL_FILES)
 
-    def test_page_check_is_executable_python(self):
+    def test_page_check_runs(self):
         r = subprocess.run([sys.executable, '-I', os.path.join(SKILL_DIR, 'scripts', 'page_check.py')], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         out = json.loads(r.stdout)
@@ -104,7 +105,8 @@ class SkillFile(unittest.TestCase):
     def test_capabilities_match_the_page(self):
         page = read('skill', NAME, 'assets', 'index.html')
         used = sorted(set(re.findall(r"claude\.use\('([a-z]+)'\)", page)))
-        self.assertEqual(used, sorted(CAPABILITIES))
+        self.assertTrue(set(used) <= set(CAPABILITIES), used)
+        self.assertIn('db', used)
 
     def test_commands(self):
         cmds = re.findall(COMMAND_RE, section(self.skill, 'Commands'), re.M)

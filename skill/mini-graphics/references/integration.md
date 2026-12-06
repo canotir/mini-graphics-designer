@@ -279,7 +279,7 @@ Comments for Claude use the same model and the same workflow as Mini UI Designer
 2. Read `gfx/drawing` just before you write it. Keep all fields and items that you do not change, also the items that the page cannot read.
 3. Make the change. Use the drawing unit for all lengths (section 3). Give each new item an id that is unique in the whole tree (section 4). The first item of a list is at the back.
 4. Raise `rev` by 1, and set `by` to `"claude"` and `at` to the time in UTC.
-5. Write the whole document `gfx/drawing`. You can leave out `view`: the page then keeps its own view (section 3).
+5. Write the whole document `gfx/drawing`. Leave out `view`: the page keeps its own view and writes it again at its next save (section 3).
 6. Write `meta/schema` with `{ "version": 4 }` if it does not exist or has a lower version.
 
 ## 12 Procedure for Claude: review the comments

@@ -121,7 +121,7 @@ The page saves 400 ms after the last edit, one write at a time, and at once when
 
 ## 6 Skill `/mini-graphics`
 
-Since version 0.1.0. The skill publishes only its own page, without changes, and declares the capabilities `{"db": {"rules": [{"path": "", "read": "view", "write": "owner"}]}}` (the page uses only the database).
+Since version 0.1.0. The skill publishes only its own page, without changes, and declares the capabilities `{"db": {"rules": [{"path": "", "read": "view", "write": "owner"}]}, "user": {}}` (the page uses only the database; `user` is declared as in Mini UI Designer).
 
 | Command | Function |
 |---|---|
