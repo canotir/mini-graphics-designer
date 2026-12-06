@@ -1,16 +1,20 @@
-# Notice
+# NOTICE
 
-> This content was generated with AI support (Claude, Anthropic) and subsequently checked and, where necessary, revised by a human.
+> This content was generated with AI support (Claude, Anthropic) and subsequently checked and, where necessary, revised by a human. Examine it before use.
 
-The page (`skill/mini-graphics/assets/index.html`) uses no outside code, fonts or images.
+## Shipped with the package
 
-## Test dependencies (not part of the page or the skill)
+| Resource | Use | License |
+|---|---|---|
+| Own code: `skill/mini-graphics/assets/index.html`, tests | Editor, tests | MIT (this repository) |
+| Sample drawing | Example data in the page, the tests and the screenshots | MIT (this repository) |
+| Code from Mini UI Designer (github.com/canotir/mini-ui-designer): the editor color tokens, the icon paths of the tabs, undo and redo, and the splitter and layout code | Editor | MIT |
 
-| Name | Version | License | Use |
-|---|---|---|---|
-| Playwright for Python | 1.63.0 | Apache-2.0 | Headless browser tests in `tests/` and the README screenshots (`docs/make_screenshots.py`) |
-| Chromium (installed by Playwright) | as Playwright 1.63.0 installs it | BSD-3-Clause and others (Chromium licenses) | Browser for the tests and the screenshots |
+The page uses no external code, fonts or images. Exported drawings use no external code, fonts or images either.
 
-## Code taken from other packages of the owner
+## Used only for development and tests (not shipped)
 
-- Mini UI Designer (`canotir/mini-ui-designer`, MIT): the editor color tokens, the icon paths of the tabs, undo and redo, and the splitter and layout code.
+| Resource | Use | License |
+|---|---|---|
+| Playwright for Python 1.63.0 | Browser tests (`tests/`) and screenshots (`docs/make_screenshots.py`) | Apache-2.0 |
+| Chromium (installed by Playwright 1.63.0) | Browser for the tests and the screenshots | BSD-3-Clause and others (Chromium licenses). Not distributed. |
