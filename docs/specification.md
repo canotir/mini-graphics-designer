@@ -13,7 +13,7 @@ Approved by the owner on 2026-12-05.
 - **Problem:** The jelk packages have no tool for simple vector graphics (icons, diagrams, illustrations) that Claude and the user can edit together.
 - **Minimal result:** One page `skill/mini-graphics/assets/index.html` in the Mini UI style. The user draws rectangles, ellipses, lines, paths and text (also multi-line). The user selects, moves, resizes, restacks, duplicates, aligns, hides, locks and deletes them, also with the arrow keys. The user edits their properties and colors (also from swatches) and uses a grid with snap. The user sets the drawing size and background, loads a sample drawing and exports one SVG file. The data is in the project database (`gfx/drawing`), so Claude can read and write it.
 - **Extension:** the milestones M2 to M10 (section 7), approved by the owner on 2026-12-05 and 2026-12-06. Each milestone has Playwright tests. Then one example drawing that shows all features.
-- **Out of scope:** the skill `/mini-graphics` (a later version), Claude changesets, several drawings, Bézier curves with editable handles, SVG import.
+- **Out of scope:** Claude changesets, several drawings, Bézier curves with editable handles, SVG import.
 
 ## Design decisions
 
@@ -50,7 +50,7 @@ Claude and the user edit one vector drawing together. Version 0.1.0 has these fu
 - Undo and redo, a built-in sample drawing, and an SVG export (Copy or Download).
 - Database sync, read-only mode for an unknown data model, and a browser-only mode without a database.
 
-Not in version 0.1.0: the skill `/mini-graphics`, Claude changesets, several drawings, Bézier curves with editable handles, SVG import, touch input.
+Not in version 0.1.0: Claude changesets, several drawings, Bézier curves with editable handles, SVG import, touch input.
 
 ## 2 Package
 
@@ -58,11 +58,13 @@ The skill folder is `skill/mini-graphics/`.
 
 | Path in `skill/mini-graphics/` | Content |
 |---|---|
+| `SKILL.md` | The skill `/mini-graphics`. Line `Jelk-package: mini-graphics@<version>` below the top heading. |
 | `assets/index.html` | The page (HTML, CSS and JavaScript in one file). |
 | `references/integration.md` | Data model and procedures for Claude. |
 | `references/data-notes.md` | Changes of the data format. |
+| `scripts/page_check.py` | The page script (the same file in all jelk packages): package, version, SHA-256 and size of the page, a copy for the publish, and the comparison with a published page. |
 
-`SKILL.md` follows in a later version. The page carries `<meta name="jelk-package" content="mini-graphics@<version>">` in line 6.
+No other files are in the folder. The installer prompt of the README makes `mini-graphics.skill`: a ZIP file of the folder, with `mini-graphics/` at the top level. `tests/test_package.py` checks the files, the versions, the skill file and the README. The page carries `<meta name="jelk-package" content="mini-graphics@<version>">` in line 6.
 
 ## 3 Data model
 
@@ -119,7 +121,17 @@ The page saves 400 ms after the last edit, one write at a time, and at once when
 
 ## 6 Skill `/mini-graphics`
 
-Not built yet. It follows in a later version.
+Since version 0.1.0. The skill publishes only its own page, without changes, and declares the capabilities `{"db": {"rules": [{"path": "", "read": "view", "write": "owner"}]}}` (the page uses only the database).
+
+| Command | Function |
+|---|---|
+| `/mini-graphics new` | Publish a new page with its database, and write a first draft if the user wants one. |
+| `/mini-graphics open` | Show the status of one drawing (unit, size, items by type, groups, open comments for Claude) and continue the work. |
+| `/mini-graphics list` | List the pages and their versions, compared with the skill. Change nothing. |
+| `/mini-graphics update` | Update older pages to the version of the skill, after the approval of the user. The data stays. |
+| `/mini-graphics review` | Work on the open comments that wait for Claude (section 12 of `references/integration.md`). |
+
+The skill writes data only as `references/integration.md` tells (sections 11 and 12): one write at a time, never a lower data model version. There is no export command: the Export dialog of the page writes the SVG file.
 
 ## 7 Milestones and tests
 
@@ -170,4 +182,3 @@ Performance, measured in headless Chromium (one test machine; the numbers change
 
 - The page is above 100 KB (about 360 KB). The publish tool makes Claude read the full file, so a publish uses a large part of the chat context.
 - Not tested: the real claude.ai database, touch input, browsers other than Chrome.
-- The skill `/mini-graphics` follows in a later version.

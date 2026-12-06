@@ -4,10 +4,11 @@
 
 ## 0.1.0 – 2026-12-06
 
-The first release. It contains the milestones M1 to M10, the example drawing and the fixes of the final review. The skill `/mini-graphics` follows in a later version.
+The first release. It contains the milestones M1 to M10, the example drawing and the fixes of the final review, and the skill `/mini-graphics`.
 
 ### Added
 
+- The skill `/mini-graphics` (`skill/mini-graphics/SKILL.md`) with the commands `new`, `open`, `list`, `update` and `review`, the page script `scripts/page_check.py` (the same file as in the other jelk packages), and the installer prompt in the README. Package checks in `tests/test_package.py`.
 - Vector graphics editor in one HTML file (`skill/mini-graphics/assets/index.html`). Runs as a claude.ai artifact with a project database, or in a browser with `localStorage`.
 - Data model version 4 (`skill/mini-graphics/references/integration.md`): `meta/schema`, `gfx/drawing`, `comments/<id>`. The page reads versions 1 to 3 and writes version 4 at the first save. Whitelist validation of all data, a Problems panel, and items that cannot be read stay in the data. Read-only mode for an unknown data model version.
 - Draw tools: rectangle, ellipse, triangle, regular polygon, line, path, freehand pencil (smooth paths) and text (also multi-line).

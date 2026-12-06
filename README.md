@@ -7,9 +7,45 @@ Mini Graphics Designer is a vector graphics editor in one HTML file. It runs as 
 You can use Mini Graphics Designer in two modes:
 
 - **Browser-only mode.** Open `skill/mini-graphics/assets/index.html` in a browser. The drawing stays in the storage of your browser (`localStorage`), and Claude cannot read it. This mode works now.
-- **Claude artifact mode.** Publish the page as an artifact on claude.ai with a project database. Then you and Claude work on the same drawing: Claude reads and writes it, and replies to your comments. The skill `/mini-graphics`, which publishes the page for you, follows in a later version. Until then, ask Claude to publish `skill/mini-graphics/assets/index.html` as an artifact with a project database.
+- **Claude artifact mode.** Install the skill `/mini-graphics` (see "Install or update"), then type `/mini-graphics new`. The skill publishes the page as an artifact on claude.ai with a project database. Then you and Claude work on the same drawing: Claude reads and writes it, and replies to your comments.
 
 Status: version 0.1.0. The specification is in [docs/specification.md](docs/specification.md). Claude follows [skill/mini-graphics/references/integration.md](skill/mini-graphics/references/integration.md).
+
+## Install or update
+
+Send this prompt to Claude in a chat on claude.ai. The chat must have a shell that can reach GitHub. Use the same prompt for an update of the skill.
+
+```text
+Install or update the Claude skill mini-graphics from https://github.com/canotir/mini-graphics-designer.
+1. Find the newest release tag vX.Y.Z (no suffix) with git ls-remote. Clone this tag into a new, empty folder. Do not use a branch.
+2. Check that skill/mini-graphics/SKILL.md exists and has the line "Jelk-package: mini-graphics@X.Y.Z" with the version of the tag. If not, tell me and stop.
+3. Make the file mini-graphics.skill: a ZIP file of the folder skill/mini-graphics, with the folder mini-graphics/ at the top level.
+4. Send me the file. Tell me the version and the files in it.
+```
+
+Then do these steps:
+
+1. Save the skill from the file card. If the card cannot save skills, download the file and upload it in **Customize > Skills**. If the upload refuses the extension `.skill`, rename the file to `mini-graphics.zip`.
+2. Type `/mini-graphics new` to publish a new Mini Graphics Designer page, or `/mini-graphics update` to update your pages. Your drawings stay.
+
+Read `CHANGELOG.md` before an update. A prompt cannot save a skill for you. You always save it yourself.
+
+The skill [jelk](https://github.com/canotir/jelk) shows all your jelk packages and their versions on one page.
+
+## Skill commands
+
+The skill folder is `skill/mini-graphics/`. It contains the skill (`SKILL.md`), the page (`assets/index.html`), the rules for Claude (`references/`) and the page script (`scripts/page_check.py`).
+
+| Command | Function |
+|---|---|
+| `/mini-graphics new` | Publish a new Mini Graphics Designer page with its database, and write a first draft if you want one |
+| `/mini-graphics open` | Show the status of one drawing and continue the work |
+| `/mini-graphics list` | List your Mini Graphics Designer pages and their versions, compared with the skill. Changes nothing |
+| `/mini-graphics update` | Update your Mini Graphics Designer pages to the version of the skill. Asks before each page. Your drawings stay |
+| `/mini-graphics review` | Work on the open comments that wait for Claude, and reply to each |
+| `/mini-graphics` | Ask which of the commands above you want |
+
+The skill publishes only its own page, without changes. It updates only pages that are older than the skill, and it asks before each page. The update replaces the page file: changes that you made to the page file yourself are lost. After each publish, the skill compares the page on claude.ai with its own file. `references/integration.md` tells Claude how to read and change a drawing. The skill has no export command: **Export** in the page writes the SVG file.
 
 ## Use
 
@@ -88,9 +124,9 @@ python3 -m unittest discover -s tests          # all tests
 python3 -m unittest discover -s tests -p test_shapes.py   # one file of tests/test_*.py
 ```
 
-The browser tests use a mock of the artifact database (`tests/helpers.py`).
+The browser tests use a mock of the artifact database (`tests/helpers.py`). `tests/test_package.py` checks the skill folder, the versions, the skill file and this README without a browser (`python3 tests/test_package.py`).
 
-Last run (2026-12-06, UTC, version 0.1.0): 406 of 406 tests passed. Not tested: the real claude.ai database, touch input, browsers other than Chrome.
+Last run (2026-12-06, UTC, version 0.1.0): 427 of 427 tests passed. Not tested: the real claude.ai database, touch input, browsers other than Chrome.
 
 ## Disclaimer
 
