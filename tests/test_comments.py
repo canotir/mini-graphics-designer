@@ -127,10 +127,11 @@ class Comments(PageTest):
         self.assertEqual(a['unit'], 'px')
         self.assertAlmostEqual(a['x'], 100, delta=1); self.assertAlmostEqual(a['y'], 150, delta=1)
         self.assertAlmostEqual(a['w'], 80, delta=1); self.assertAlmostEqual(a['h'], 100, delta=1)
-        # The pin is inside the top right corner of the area; the area shows after the post, and the card says "hide area".
+        # The pin is inside the top right corner of the area; the area shows after the post, and the card says "on area" (pressed).
         self.assert_area_pin_at(self.pin_box(), a['x'] + a['w'], a['y'])
         self.assertEqual(self.page.locator('#art .cm-area:not(.draft)').count(), 1)
-        self.assertIn('hide area', self.page.inner_text('#pane-comments .cm'))
+        self.assertIn('on area', self.page.inner_text('#pane-comments .cm'))
+        self.assertEqual(self.page.get_attribute('#pane-comments .cm [data-fk^="area:"]', 'aria-pressed'), 'true')
 
     def test_area_is_clipped_to_the_drawing(self):
         self.start()

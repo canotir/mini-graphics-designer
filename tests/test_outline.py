@@ -31,6 +31,11 @@ OLD_ITEMS = r"""[{id: 'r', type: 'rect', x: 10, y: 10, w: 100, h: 50, rx: 5, fil
  {id: 'y', type: 'text', x: 50, y: 90, text: 'A\nB', size: 20, font: 'sans', weight: 'normal', anchor: 'start', fill: '#000000', stroke: '#ff0000', sw: 1, opacity: 1}]"""
 OLD_EXPORT = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">\n  <rect x="10" y="10" width="100" height="50" rx="5" fill="#ff0000" stroke="#000000" stroke-width="2" opacity="0.5" id="r" transform="rotate(10 60 35)"/>\n  <ellipse cx="60" cy="35" rx="50" ry="25" fill="#ff0000" stroke="#000000" stroke-width="2" id="e"/>\n  <polygon points="60,10 110,60 10,60" stroke-linejoin="round" fill="#ff0000" stroke="#000000" stroke-width="2" id="t"/>\n  <polygon points="60,10 107.55282581476,27.274575140626 89.389262614624,55.225424859374 30.610737385376,55.225424859374 12.447174185242,27.274575140626" stroke-linejoin="round" fill="#ff0000" stroke="none" id="g"/>\n  <line x1="1" y1="2" x2="30" y2="40" stroke-linecap="round" fill="none" stroke="#000000" stroke-width="3" id="l"/>\n  <polyline points="0,0 10,5 20,0" stroke-linejoin="round" stroke-linecap="round" fill="none" stroke="#000000" stroke-width="3" id="p"/>\n  <polygon points="0,0 10,5 20,0" stroke-linejoin="round" stroke-linecap="round" fill="#00ff00" stroke="#000000" stroke-width="3" id="q"/>\n  <text x="50" y="60" font-size="20" font-family="Georgia, serif" font-weight="bold" text-anchor="middle" fill="#000000" stroke="none" id="x">Hi</text>\n  <text x="50" y="90" font-size="20" font-family="system-ui, sans-serif" fill="#000000" stroke="#ff0000" stroke-width="1" id="y"><tspan x="50">A</tspan><tspan x="50" dy="1.2em">B</tspan></text>\n</svg>\n'
 
+# The export file rounds the numbers of the attributes to the display precision (final review: 2 decimals in px, at least
+# 4 significant digits). The canvas keeps the full numbers (OLD_EXPORT); only the regular polygon has long numbers.
+OLD_EXPORT_FILE = OLD_EXPORT.replace('60,10 107.55282581476,27.274575140626 89.389262614624,55.225424859374 30.610737385376,55.225424859374 12.447174185242,27.274575140626',
+                                     '60,10 107.55,27.27 89.39,55.23 30.61,55.23 12.45,27.27')
+
 
 def png_pixels(data):
     """Decodes an 8-bit RGB or RGBA PNG without interlace (as Chromium writes it). Returns (width, rows of bytes, bytes per pixel)."""
@@ -230,9 +235,9 @@ class Outline(PageTest):
         self.assertEqual(seg.locator('button[aria-pressed=true]').inner_text(), 'Inside')
         p.locator('#pane-inspect .seg[aria-label="Corners"] button', has_text='Round').click()
         self.assertEqual(self.js("byId('a').join"), 'round')
-        f = p.get_by_label('Fill opacity'); f.fill('0.4'); f.press('Enter')
+        f = p.get_by_label('Fill opacity'); f.fill('40'); f.press('Enter')   # the fields are in % (the data keeps 0 to 1)
         self.assertEqual(self.js("byId('a').fill_op"), 0.4)
-        s = p.get_by_label('Stroke opacity'); s.fill('0.3'); s.press('Enter')
+        s = p.get_by_label('Stroke opacity'); s.fill('30'); s.press('Enter')
         self.assertEqual(self.js("byId('a').stroke_op"), 0.3)
         p.locator('#pane-inspect .seg[aria-label="Outline position"] button', has_text='Center').click()
         self.assertNotIn('align', self.js("byId('a')"))   # the default is left out
@@ -333,7 +338,7 @@ class Outline(PageTest):
 
     def test_old_drawings_export_and_render_unchanged(self):
         self.js("D = cleanDrawing({w: 800, h: 600, bg: null, items: %s}).drawing; render()" % OLD_ITEMS)
-        self.assertEqual(self.js('exportSvg(D)'), OLD_EXPORT)
+        self.assertEqual(self.js('exportSvg(D)'), OLD_EXPORT_FILE)
         # The canvas has the same element for each item (the group of the canvas holds the turn).
         canvas = self.js("""D.items.map(it => { const e = shapeEls.get(it.id).cloneNode(true); e.setAttribute('id', it.id);
           const t = rotAttr(it); if (t) e.setAttribute('transform', t); return '  ' + new XMLSerializer().serializeToString(e).replace(' xmlns="' + NS + '"', ''); })""")
@@ -345,7 +350,7 @@ class Outline(PageTest):
         p = self.page
         self.assertIn('no visible effect', p.locator('#pane-inspect').inner_text())
         self.assertIn('no visible effect', p.locator('#pane-inspect .seg[aria-label="Corners"] button').first.get_attribute('title'))
-        tops = [p.get_by_label(n, exact=True).bounding_box()['y'] for n in ['Opacity (0–1)', 'Fill opacity (0–1)', 'Stroke opacity (0–1)', 'Stroke width (px)']]
+        tops = [p.get_by_label(n, exact=True).bounding_box()['y'] for n in ['Opacity (%)', 'Fill opacity (%)', 'Stroke opacity (%)', 'Stroke width (px)']]
         self.assertEqual(tops[1], tops[2])   # one row, also when a label takes two lines
         self.assertEqual(tops[0], tops[3])
 
@@ -366,8 +371,8 @@ class Outline(PageTest):
         for i in range(segs.count()):
             self.assertTrue(segs.nth(i).is_disabled())
         self.assertEqual(segs.first.evaluate('e => getComputedStyle(e).opacity'), '0.45')
-        self.assertTrue(p.get_by_label('Fill opacity (0–1)').is_disabled())
-        self.assertTrue(p.get_by_label('Stroke opacity (0–1)').is_disabled())
+        self.assertTrue(p.get_by_label('Fill opacity (%)').is_disabled())
+        self.assertTrue(p.get_by_label('Stroke opacity (%)').is_disabled())
 
 
 if __name__ == '__main__':

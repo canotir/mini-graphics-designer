@@ -185,9 +185,10 @@ class GroupUngroup(GroupBase):
         before = self.js('JSON.stringify(D)')
         self.page.keyboard.press('Control+Shift+g')
         self.assertIn('locked group does not change', self.page.inner_text('#toast'))
+        self.assertNotIn('null', self.page.inner_text('#toast'))   # a toast without an action has no "null" text
         self.js("sel = ['c', 'l']; render()")   # items in the locked group (from Layers)
         self.page.keyboard.press('Control+g')
-        self.assertIn('locked group do not change', self.page.inner_text('#toast'))
+        self.assertIn('is in a locked group', self.page.inner_text('#toast'))   # the lock rule (lockWhy)
         self.assertEqual(self.js('JSON.stringify(D)'), before)
         self.js("sel = ['g']; render()")
         self.assertEqual(self.page.get_attribute('#pane-inspect [data-act=enter]', 'title'), 'The group is locked: unlock it in Layers first.')

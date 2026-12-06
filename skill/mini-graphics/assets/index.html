@@ -40,7 +40,7 @@
   .btn { border: 1px solid var(--ed-line); background: var(--ed-panel); border-radius: 6px; padding: 3px 10px; min-height: var(--ctl-h); white-space: nowrap; }
   .btn:hover:not(:disabled) { border-color: var(--ed-accent); }
   .btn:disabled { opacity: .45; cursor: default; }
-  .btn[aria-pressed="true"] { border-color: var(--ed-accent); color: var(--ed-accent); background: var(--ed-accent-bg); box-shadow: inset 0 0 0 1px var(--ed-accent); font-weight: 600; }
+  .btn[aria-pressed="true"], #snap-btn.on { border-color: var(--ed-accent); color: var(--ed-accent); background: var(--ed-accent-bg); box-shadow: inset 0 0 0 1px var(--ed-accent); font-weight: 600; }
   .btn.primary { background: var(--ed-accent); border-color: var(--ed-accent); color: light-dark(#fff, #0b1f22); }
   .btn.danger { color: var(--ed-err); }
   .btn.sm { padding: 1px 7px; font-size: 12px; min-height: var(--ctl-sm-h); }
@@ -57,7 +57,7 @@
   #status { margin-left: auto; color: var(--ed-muted); font-size: 12px; text-align: right; }
   #status.err { color: var(--ed-err); }
   .ed-bar-actions { display: flex; gap: 6px; flex: none; }
-  #ro-banner { padding: 0 var(--pad); min-height: 40px; display: flex; align-items: center; background: var(--ed-warn-bg); color: var(--ed-warn); border-bottom: 1px solid var(--ed-line); }
+  #ro-banner, #data-banner { gap: 12px; padding: 0 var(--pad); min-height: 40px; display: flex; align-items: center; background: var(--ed-warn-bg); color: var(--ed-warn); border-bottom: 1px solid var(--ed-line); }
 
   /* Left: panel bar (vertical tabs and panels). Middle: toolbar and canvas. Right: draw tools and swatches. */
   /* Left: panel bar. Middle: toolbar and canvas. Right: draw tools and swatches. The splitters resize the bars (as in Mini UI Designer). */
@@ -92,6 +92,14 @@
   .fld input, .fld select, .fld textarea, .tb-num { height: var(--ctl-h); border: 1px solid var(--ed-line); border-radius: 6px; padding: 0 8px; background: var(--ed-input); color: var(--ed-text); font-size: 13px; width: 100%; }
   .fld textarea { height: auto; padding: 4px 8px; resize: vertical; }
   .fld input[aria-invalid="true"] { border-color: var(--ed-err); }
+  .fld-err { color: var(--ed-err); font-size: 11px; line-height: 1.35; }
+  .grp .unit { text-transform: none; letter-spacing: 0; }   /* "GEOMETRY (mm)": the unit keeps its case */
+  .flags { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; margin: 6px 0 2px; }
+  .flags .clr { gap: 12px; } .flags .hint { margin: 0; }
+  .path-row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: space-between; margin-top: 6px; }
+  .path-row .hint { margin: 0; }
+  .pick:disabled { opacity: .45; cursor: default; }
+  .cm-filter { margin: 10px 0 8px; }
   .clr { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }   /* in a narrow panel, the alpha field or "none" goes to a second line */
   .clr input[type=color] { flex: none; width: var(--ctl-h); padding: 1px; }
   .clr input[type=text] { flex: 1; min-width: 9ch; }   /* a hex color with alpha (#rrggbbaa) stays readable in a narrow panel */
@@ -145,6 +153,7 @@
   #art .cpin:focus { outline: none; }
   #art .cpin:focus-visible path { stroke: var(--ed-text); stroke-width: 2px; }
   #art .cm-area { fill: var(--ed-pin); stroke: var(--ed-pin); }
+  #art .snap-line { stroke: var(--ed-pin); }   /* snap lines take the theme color (a class, not a style attribute) */
   #mode-banner { position: absolute; z-index: 5; left: 50%; transform: translateX(-50%); top: calc(var(--ruler) + 8px); background: var(--ed-text); color: var(--ed-panel);
     font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 14px; box-shadow: 0 2px 8px rgba(0,0,0,.2); pointer-events: none; white-space: nowrap; }
   /* The level cue (M9): the group that the user went into. Top left of the canvas; the comment mode banner is in the middle. */
@@ -168,7 +177,7 @@
   .menu label { display: flex; gap: 8px; align-items: center; padding: 4px 6px; border-radius: 4px; font-size: 13px; cursor: pointer; }
   .menu label:hover { background: var(--ed-sec); }
   .menu .btn { margin-top: 4px; }
-  #snap-btn.on { color: var(--ed-accent); border-color: var(--ed-accent); }
+  /* #snap-btn.on: the Snap menu button has the pressed look of Grid and Guides when a snap target is on. */
   .seg { display: inline-flex; border: 1px solid var(--ed-line); border-radius: 6px; overflow: hidden; }
   .seg button { border: 0; background: var(--ed-panel); padding: 0 8px; min-height: calc(var(--ctl-h) - 2px); font-size: 13px; }
   .seg button:hover:not(:disabled) { color: var(--ed-accent); }
@@ -202,6 +211,7 @@
   .refpt button[aria-pressed="true"] { background: var(--ed-accent); border-color: var(--ed-accent); }
   .geo-head { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; }
   .tb-num { width: 64px; }
+  .tb-grid { display: inline-flex; align-items: center; gap: 4px; }   /* the grid step and its unit */
   .canvas-wrap { flex: 1; position: relative; min-height: 0; }
   .ed-scroll { position: absolute; inset: var(--ruler) 0 0 var(--ruler); overflow: auto; background: var(--ed-canvas); }
   :root { --ruler: 18px; }
@@ -254,11 +264,13 @@
   .pick { border: 1px solid var(--ed-line); background: var(--ed-panel); border-radius: 6px; padding: 4px 6px; min-height: var(--ctl-h);
     text-align: left; font-size: 12px; display: flex; align-items: center; gap: 6px; }
   .pick:hover { border-color: var(--ed-accent); color: var(--ed-accent); }
-  .pick[aria-pressed="true"] { border-color: var(--ed-accent); color: var(--ed-accent); background: var(--ed-accent-bg); font-weight: 600; }
+  /* No bold: a bold label is wider and a long tool name ("Rectangle") is cut in a narrow bar. The inset line marks it. */
+  .pick[aria-pressed="true"] { border-color: var(--ed-accent); color: var(--ed-accent); background: var(--ed-accent-bg); box-shadow: inset 0 0 0 1px var(--ed-accent); }
   .pick span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pick kbd { margin-left: auto; font: 11px ui-monospace, monospace; color: var(--ed-muted); }
   .swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
-  .sw { height: 26px; border: 1px solid var(--ed-line); border-radius: 5px; padding: 0; }
+  .sw { height: 26px; border: 1px solid light-dark(var(--ed-line), #6e7681); border-radius: 5px; padding: 0; }   /* dark theme: a lighter border, so that the dark swatches show */
+  .sw:disabled { opacity: .45; cursor: default; }
   .sw:hover { outline: 2px solid var(--ed-accent); outline-offset: 1px; }
   .sw.none { background: linear-gradient(to top right, transparent 45%, var(--ed-err) 45% 55%, transparent 55%), var(--ed-panel); }
 
@@ -303,6 +315,7 @@
   </span>
 </header>
 <div id="ro-banner" role="alert" hidden></div>
+<div id="data-banner" role="status" hidden></div>
 <div id="toast" role="status" hidden></div>
 <div id="drop-line"></div>
 <div id="guide-tip" hidden></div>
@@ -324,7 +337,7 @@
       <div id="pane-guides" class="pane" role="tabpanel" aria-labelledby="tab-guides" hidden></div>
       <div id="pane-comments" class="pane" role="tabpanel" aria-labelledby="tab-comments" hidden></div>
       <div id="pane-problems" class="pane" role="tabpanel" aria-labelledby="tab-problems" hidden>
-        <p class="hint">Data that the page cannot use. It is left out; ask Claude to fix it.</p>
+        <p class="hint">Data that the page cannot use; ask Claude to fix it. A bad value takes its default. An item that cannot be read does not show, and the page keeps it unchanged in the data.</p>
         <div class="empty-state" id="problems-empty"><b>No problems.</b></div>
         <ul id="problems"></ul>
       </div>
@@ -337,12 +350,12 @@
     <div class="ed-tools" role="toolbar" aria-label="Canvas">
       <span class="seg" aria-label="Zoom">
         <button type="button" data-z="-" title="Zoom out (Ctrl+wheel)" aria-label="Zoom out">−</button>
-        <button type="button" data-z="1" id="zoom-val" title="100 %">100%</button>
+        <button type="button" data-z="1" id="zoom-val" title="Zoom 100%">100%</button>
         <button type="button" data-z="+" title="Zoom in (Ctrl+wheel)" aria-label="Zoom in">+</button>
         <button type="button" data-z="fit" title="Fit the drawing">Fit</button>
       </span>
       <button type="button" class="btn tb-ico" id="grid-btn" data-ico="grid" aria-pressed="false" aria-label="Grid" title="Show the grid (G)">Grid</button>
-      <input type="number" class="tb-num" id="grid-size" step="any" value="10" aria-label="Grid step in drawing units" title="Grid step in drawing units">
+      <span class="tb-grid"><input type="number" class="tb-num" id="grid-size" step="any" value="10" aria-label="Grid step in drawing units" title="Grid step in drawing units"><span id="grid-unit" class="meta" aria-hidden="true">px</span></span>
       <button type="button" class="btn tb-ico" id="guides-btn" data-ico="show-guides" aria-pressed="true" aria-label="Guides" title="Show the guide lines">Guides</button>
       <span class="menu-wrap">
         <button type="button" class="btn tb-ico" id="snap-btn" data-ico="snap" aria-haspopup="dialog" aria-expanded="false" aria-controls="snap" aria-label="Snap" title="Snap to page, objects, grid or guides">Snap</button>
@@ -502,9 +515,31 @@ const GUIDE_HL_PX = 3;                    // screen width of a guide whose row i
 const MARQUEE_MIN_PX = 3;                 // a smaller frame drag is a click on the background
 const MENU_GAP_PX = 4;                    // space between a toolbar button and its menu
 const GUIDE_TIP_OFFSET_PX = 12;           // the value tip is this far right and down from the pointer
-const GEO_SHOW_DIGITS = 8;                // significant digits of the geometry fields of a group: the float noise of its box (from turned items) goes, and the step stays far below a screen px
-const SHOW_DIGITS = 4;                    // significant digits of sizes in labels and tips (data keeps SIG_DIGITS)
-const shown = v => +v.toPrecision(SHOW_DIGITS);
+// One number format for all fields, labels, tips and messages (the data keeps SIG_DIGITS). About 4 significant digits
+// are easy to read and far finer than a screen px at a normal zoom. The integer digits always stay.
+const SHOW_DIGITS = 4;
+// The most decimals in each unit: about the same real step (0.01 px is 0.003 mm, 0.01 mm, 0.001 cm, 0.001 in is
+// 0.025 mm). A display step finer than this has no use. m and ft keep 3 decimals (1 mm, 0.3 mm): they are for large drawings.
+const DEC_MAX = { px: 2, mm: 2, cm: 3, m: 3, in: 3, ft: 3 };
+const ANGLE_DEC = 2;                      // angles: the stored step is 0.01° (ANGLE_STEP_DEG)
+const FRAC_DEC = 3;                       // parts of a box (0 to 1): 0.001 of the box
+const PCT_DEC = 1;                        // percent fields: 0.1 %
+const PCT = 100;                          // a part (0 to 1) as percent
+const HEX = 16, ALPHA_MAX = 255;          // hex colors: base 16; the alpha byte of #rrggbbaa (255: opaque)
+const HEX_ALPHA_LEN = 9;                  // the length of "#rrggbbaa"
+const ZOOM_LOW_DIGITS = 2;                // significant digits of a zoom label below ZOOM_ROUND_MIN ("0.25%")
+const PAGE_SHADOW_OPACITY = 0.25;         // the drop shadow of the drawing on the canvas: visible, not strong
+const RULER_DIVS = [10, 5, 2, 1];         // a ruler label step splits into 10, 5, 2 or 1 tick steps (the finest that is not too dense)
+// v rounded for display: SHOW_DIGITS significant digits, at most dec decimals. dir: 1 rounds up, -1 rounds down (the
+// ends of a range: the shown range is always inside the true range).
+function fmt(v, dec = DEC_MAX[D.unit], dir = 0) {
+  if (!Number.isFinite(v) || v === 0) return 0;
+  const d = clamp(SHOW_DIGITS - 1 - Math.floor(Math.log10(Math.abs(v))), 0, dec), f = DECIMAL ** d;
+  const r = dir > 0 ? Math.ceil(rnd(v * f)) / f : dir < 0 ? Math.floor(rnd(v * f)) / f : Math.round(v * f) / f;
+  return +r.toFixed(d) || 0;   // -0 shows as 0
+}
+// The text of a range for a message: "from 0.03 to 105833 mm".
+const rangeText = (min, max, dec, unit) => 'from ' + fmt(min, dec, 1) + ' to ' + fmt(max, dec, -1) + (unit ? ' ' + unit : '');
 const SEL_LABEL_WEIGHT = 600;             // font weight of the size label, as in Mini UI Designer
 const MULTI_FRAME_PX = 1;                 // frame width when several items are selected
 const HALO_PX = 1;                        // white halo on each side of the selection frame
@@ -552,6 +587,10 @@ const AREA_FRAME_PX = 2;                  // screen width of the frame of a comm
 const AREA_FILL_OPACITY = 0.08;           // tint in the frame of a comment area, as in Mini UI Designer
 const ZOOMS = [0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
 const FONTS = { sans: 'system-ui, sans-serif', serif: 'Georgia, serif', mono: 'ui-monospace, monospace' };
+// The option labels of the Inspector, in sentence case (the data keeps its keys).
+const FONT_LABELS = { sans: 'Sans', serif: 'Serif', mono: 'Mono' };
+const WEIGHT_LABELS = { normal: 'Normal', bold: 'Bold' };
+const ANCHOR_LABELS = { start: 'Left', middle: 'Center', end: 'Right' };   // the anchor of left-to-right text
 const TYPES = ['rect', 'ellipse', 'triangle', 'polygon', 'line', 'path', 'text', 'group'];
 const ALIGNS = ['center', 'inside', 'outside'];   // outline position on closed shapes; center is the SVG stroke (left out of the data)
 const JOINS = ['round', 'miter'];         // corners of the outline (the UI calls miter "spiked")
@@ -609,15 +648,20 @@ const ICONS = {
 };
 const TOOLS = [
   { id: 'select', label: 'Select', key: 'V', hint: 'Click: select. Shift+click: add to the selection. Drag: move. Handles: resize (a turned item does not snap). Click the selection again: rotate (round handles; drag ⊕ to move the center). Double-click a group: go into it; Esc or a click on an empty part: go back.' },
-  { id: 'rect', label: 'Rectangle', key: 'R', hint: 'Drag a box. Click: a 100 px square.' },
-  { id: 'ellipse', label: 'Ellipse', key: 'E', hint: 'Drag a box. Click: a 100 px circle.' },
-  { id: 'triangle', label: 'Triangle', key: 'Y', hint: 'Drag a box: the tip is at the top center. Click: a ' + DEFAULT_BOX_PX + ' px triangle (in px; a round value in other units).' },
-  { id: 'polygon', label: 'Polygon', key: 'N', hint: 'Drag a box: a regular polygon in it (' + DEFAULT_SIDES + ' sides; change the sides in Inspect). Click: ' + DEFAULT_BOX_PX + ' px.' },
+  // The hints of the shape tools give the click size in the drawing unit (a function: the unit can change).
+  { id: 'rect', label: 'Rectangle', key: 'R', hint: () => 'Drag a box. Shift: a square. Click: a square of ' + clickSize() + '.' },
+  { id: 'ellipse', label: 'Ellipse', key: 'E', hint: () => 'Drag a box. Shift: a circle. Click: a circle of ' + clickSize() + '.' },
+  { id: 'triangle', label: 'Triangle', key: 'Y', hint: () => 'Drag a box: the tip is at the top center. Click: a triangle of ' + clickSize() + '.' },
+  { id: 'polygon', label: 'Polygon', key: 'N', hint: () => 'Drag a box: a regular polygon in it (' + DEFAULT_SIDES + ' sides; change the sides in Inspect). Click: a polygon of ' + clickSize() + '.' },
   { id: 'line', label: 'Line', key: 'L', hint: 'Drag from the start to the end.' },
   { id: 'path', label: 'Path', key: 'P', hint: 'Click the points. Click the first point: closed shape. Double-click or Enter: open line. Backspace: last point off. Esc: cancel.' },
-  { id: 'pencil', label: 'Pencil', key: 'B', hint: 'Draw free lines. The line keeps its form with fewer points (straight parts, no curves). End near the start: closed shape.' },
+  { id: 'pencil', label: 'Pencil', key: 'B', hint: 'Draw a free line. It becomes a smooth curve through few points; a stroke with sharp corners keeps its corners. End near the start: closed shape.' },
   { id: 'text', label: 'Text', key: 'T', hint: 'Click the anchor point of the text, on its base line.' },
 ];
+
+// The size of a shape made with a click, in the drawing unit: "20 mm".
+const clickSize = () => fmt(fromPx(DEFAULT_BOX_PX)) + ' ' + D.unit;
+const toolHint = t => { const x = TOOLS.find(o => o.id === t).hint; return typeof x === 'function' ? x() : x; };
 
 // ================================================================ helpers
 
@@ -676,7 +720,7 @@ let toastUndoAt = -1;   // undoStack length when an Undo toast opened; a later c
 // A short message with one optional action, for example "Deleted · Undo" (as in Mini UI Designer).
 function toast(msg, actionLabel, action) {
   const t = $('#toast');
-  t.replaceChildren(h('span', { text: msg }), actionLabel ? h('button', { type: 'button', class: 'btn sm', onclick: () => { t.hidden = true; action(); } }, actionLabel) : null);
+  t.replaceChildren(h('span', { text: msg }), ...(actionLabel ? [h('button', { type: 'button', class: 'btn sm', onclick: () => { t.hidden = true; action(); } }, actionLabel)] : []));   // replaceChildren(null) would add the text "null"
   t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, TOAST_MS);
   toastUndoAt = -1;
 }
@@ -698,7 +742,8 @@ function cleanDrawing(raw) {
   const view = cleanView(raw.view, problems);
   if (raw.unit === undefined || Object.hasOwn(UNITS, raw.unit)) out.unit = raw.unit || 'px'; else problems.push('Drawing: unknown unit, px used.');
   if (raw.ratio === undefined || Object.hasOwn(RATIOS, raw.ratio)) out.ratio = raw.ratio || 'free'; else problems.push('Drawing: unknown ratio, free used.');
-  const u = out.unit, range = ' must be a number from ' + rnd(lim(SIZE_MIN_PX, u)) + ' to ' + rnd(lim(SIZE_MAX_PX, u)) + ' ' + u + '.';
+  const u = out.unit, range = ' must be a number ' + rangeText(lim(SIZE_MIN_PX, u), lim(SIZE_MAX_PX, u), DEC_MAX[u], u) + '.';
+  out.w = fromPx(DEFAULT_W_PX, u); out.h = fromPx(DEFAULT_H_PX, u);   // a missing size: the size of a new drawing, as a round value in the unit
   if (inLim(raw.w, SIZE_MIN_PX, SIZE_MAX_PX, u)) out.w = rnd(raw.w); else if (raw.w !== undefined) problems.push('Drawing: w' + range);
   if (inLim(raw.h, SIZE_MIN_PX, SIZE_MAX_PX, u)) out.h = rnd(raw.h); else if (raw.h !== undefined) problems.push('Drawing: h' + range);
   // 14: a ratio that does not match the size is shown, and the data stays.
@@ -708,22 +753,28 @@ function cleanDrawing(raw) {
   for (const k of Object.keys(raw)) if (!['unit', 'ratio', 'w', 'h', 'bg', 'guides', 'view', 'items', 'rev', 'by', 'at'].includes(k)) problems.push('Drawing: unknown field "' + k + '".');
   const items = Array.isArray(raw.items) ? raw.items : [];
   if (raw.items !== undefined && !Array.isArray(raw.items)) problems.push('Drawing: items must be an array.');
-  const seen = new Set(), count = { n: 0, over: false };   // ids of the whole tree are unique; ITEMS_MAX counts all items of the tree
+  // ids of the whole tree are unique; ITEMS_MAX counts all items of the tree. kept: the items that cannot be read (see KEEP).
+  const seen = new Set(), count = { n: 0, over: false, kept: [] };
   out.guides = cleanGuides(raw.guides, out.unit, problems);
   out.items = cleanItems(items, '', seen, problems, out.unit, 0, count);
   if (count.over) problems.push('Drawing: more than ' + ITEMS_MAX + ' items. The rest is left out.');
-  return { drawing: out, view, problems };
+  return { drawing: out, view, problems, kept: count.kept };
 }
 
 // The items of the drawing or of a group, in stack order (first = back). prefix: the place of the list in the tree
 // for the problem text ("Item 3.2" is the second item in item 3). depth: the number of groups around the list.
-function cleanItems(list, prefix, seen, problems, unit, depth, count) {
+// KEEP: an item that cannot be read (not an object, a bad or double id, an unknown type, bad geometry) does not show.
+// The page keeps it unchanged and writes it back at each save (keepRaw), so that a save does not delete data of Claude
+// or of a newer page. parent: the id of the group of the list, or null.
+const EMPTY_GROUP = Object.freeze({});   // cleanGroup: a group with no items is left out (it holds no data)
+function cleanItems(list, prefix, seen, problems, unit, depth, count, parent = null) {
   const out = [];
   list.forEach((it, i) => {
     if (count.n >= ITEMS_MAX) { count.over = true; return; }
     count.n++;
     const c = cleanItem(it, 'Item ' + prefix + (i + 1), seen, problems, unit, depth, count);
-    if (Array.isArray(c)) out.push(...c); else if (c) out.push(c);
+    if (c === EMPTY_GROUP) return;
+    if (Array.isArray(c)) out.push(...c); else if (c) out.push(c); else if (count.kept) count.kept.push({ parent, raw: it });
   });
   return out;
 }
@@ -732,7 +783,7 @@ function cleanItems(list, prefix, seen, problems, unit, depth, count) {
 // An empty group is left out.
 function cleanGroup(it, where, seen, problems, unit, depth, count) {
   const sub = where.slice('Item '.length) + '.';
-  if (!Array.isArray(it.items)) { problems.push(where + ' (' + it.id + '): items must be a list. The group is left out.'); return null; }
+  if (!Array.isArray(it.items)) { problems.push(where + ' (' + it.id + '): items must be a list. The group cannot be read.'); return null; }
   if (depth >= GROUP_DEPTH_MAX) {
     problems.push(where + ' (' + it.id + '): more than ' + GROUP_DEPTH_MAX + ' levels of groups. This group and the groups in it are left out; their items stay.');
     return flattenDeep(it.items, where, seen, problems, unit, count);
@@ -744,8 +795,8 @@ function cleanGroup(it, where, seen, problems, unit, depth, count) {
     else if (it[k] !== undefined && it[k] !== false) problems.push(where + ': ' + k + ' must be true or false.');
   }
   for (const k of Object.keys(it)) if (!GROUP_KEYS.includes(k)) problems.push(where + ' (' + it.id + '): unknown field "' + k + '".');
-  o.items = cleanItems(it.items, sub, seen, problems, unit, depth + 1, count);
-  if (!o.items.length) { problems.push(where + ' (' + it.id + '): the group has no items. It is left out.'); return null; }
+  o.items = cleanItems(it.items, sub, seen, problems, unit, depth + 1, count, it.id);
+  if (!o.items.length) { problems.push(where + ' (' + it.id + '): the group has no items. It is left out.'); return EMPTY_GROUP; }
   return o;
 }
 // The items in a group that is too deep, without groups: each group in it goes, and its items go into its place.
@@ -762,7 +813,7 @@ function flattenDeep(list, where, seen, problems, unit, count) {
     const it = top.list[top.i++];
     if (isObj(it) && it.type === 'group' && Array.isArray(it.items)) { stack.push({ list: it.items, i: 0 }); continue; }
     const c = cleanItem(it, where + ', item ' + (++n) + ' in it', seen, problems, unit, GROUP_DEPTH_MAX, count);   // not a group with a list: no recursion
-    if (c) out.push(c);
+    if (c) out.push(c); else if (count.kept) count.kept.push({ parent: null, raw: it });
   }
   return out;
 }
@@ -820,27 +871,36 @@ const ITEM_KEYS = {
 const GROUP_KEYS = ['id', 'type', 'name', 'hidden', 'locked', ...ITEM_KEYS.group];
 
 function cleanItem(it, where, seen, problems, unit, depth = 0, count = { n: 0, over: false }) {
-  if (!it || typeof it !== 'object' || Array.isArray(it)) { problems.push(where + ': not an object.'); return null; }
-  if (typeof it.id !== 'string' || !ID_RE.test(it.id)) { problems.push(where + ': bad id.'); return null; }
-  if (seen.has(it.id)) { problems.push(where + ': the id "' + it.id + '" is used two times.'); return null; }
+  if (!it || typeof it !== 'object' || Array.isArray(it)) { problems.push(where + ': not an object. The item cannot be read.'); return null; }
+  if (typeof it.id !== 'string' || !ID_RE.test(it.id)) { problems.push(where + ': bad id (1 to 40 of a-z, 0-9, _ and -). The item cannot be read.'); return null; }
+  if (seen.has(it.id)) { problems.push(where + ': the id "' + it.id + '" is used two times. This item cannot be read.'); return null; }
   seen.add(it.id);
-  if (!TYPES.includes(it.type)) { problems.push(where + ' (' + it.id + '): unknown type.'); return null; }
+  if (!TYPES.includes(it.type)) { problems.push(where + ' (' + it.id + '): unknown type' + (typeof it.type === 'string' ? ' ' + keyName(it.type) : '') + '. The item cannot be read.'); return null; }
   if (it.type === 'group') return cleanGroup(it, where, seen, problems, unit, depth, count);
   const o = { id: it.id, type: it.type };
   const bad = msg => { problems.push(where + ' (' + it.id + '): ' + msg); return null; };
   const C = lim(COORD_MAX_PX, unit) * (1 + LIMIT_TOL);
-  const need = (keys, a, b) => { for (const k of keys) { if (!isNum(it[k], a, b)) return false; o[k] = rnd(it[k]); } return true; };
+  // The problem names the first bad field and its range: "w must be a number from 0 to 4000000 (px). The item cannot be read."
+  let badMsg = '';
+  const need = (keys, a, b) => {
+    for (const k of keys) {
+      if (!isNum(it[k], a, b)) { badMsg = k + (it[k] === undefined ? ' is missing' : ' must be a number ' + rangeText(a, b, DEC_MAX[unit], unit)) + '. The item cannot be read.'; return false; }
+      o[k] = rnd(it[k]);
+    }
+    return true;
+  };
   switch (it.type) {
     case 'rect': case 'ellipse': case 'triangle': case 'polygon':
-      if (!need(['x', 'y'], -C, C) || !need(['w', 'h'], 0, C)) return bad('x, y, w, h must be numbers (w, h 0 or more).');
+      if (!need(['x', 'y'], -C, C) || !need(['w', 'h'], 0, C)) return bad(badMsg);
       if (it.type === 'polygon') o.n = pickVal(it.n, Number.isInteger(it.n) && it.n >= SIDES_MIN && it.n <= SIDES_MAX, it.n, DEFAULT_SIDES, 'n', where, problems);
       break;
     case 'line':
-      if (!need(['x1', 'y1', 'x2', 'y2'], -C, C)) return bad('x1, y1, x2, y2 must be numbers.');
+      if (!need(['x1', 'y1', 'x2', 'y2'], -C, C)) return bad(badMsg);
       break;
     case 'path':
-      if (!Array.isArray(it.pts) || it.pts.length < 2 || it.pts.length > POINTS_MAX) return bad('pts must have 2 to ' + POINTS_MAX + ' points.');
-      if (!it.pts.every(p => Array.isArray(p) && p.length === 2 && isNum(p[0], -C, C) && isNum(p[1], -C, C))) return bad('each point must be [x, y].');
+      if (!Array.isArray(it.pts) || it.pts.length < 2 || it.pts.length > POINTS_MAX) return bad('pts must have 2 to ' + POINTS_MAX + ' points. The item cannot be read.');
+      { const i = it.pts.findIndex(p => !(Array.isArray(p) && p.length === 2 && isNum(p[0], -C, C) && isNum(p[1], -C, C)));
+        if (i >= 0) return bad('pts: point ' + (i + 1) + ' must be [x, y] with numbers ' + rangeText(-C, C, DEC_MAX[unit], unit) + '. The item cannot be read.'); }
       o.pts = it.pts.map(p => [rnd(p[0]), rnd(p[1])]);
       if (it.closed !== undefined && typeof it.closed !== 'boolean') problems.push(where + ': closed must be true or false.');
       o.closed = it.closed === true;
@@ -856,8 +916,8 @@ function cleanItem(it, where, seen, problems, unit, depth = 0, count = { n: 0, o
       }
       break;
     case 'text':
-      if (!need(['x', 'y'], -C, C)) return bad('x, y must be numbers.');
-      if (typeof it.text !== 'string' || !it.text.length || it.text.length > TEXT_MAX_CHARS) return bad('text must have 1 to ' + TEXT_MAX_CHARS + ' characters.');
+      if (!need(['x', 'y'], -C, C)) return bad(badMsg);
+      if (typeof it.text !== 'string' || !it.text.length || it.text.length > TEXT_MAX_CHARS) return bad('text must have 1 to ' + TEXT_MAX_CHARS + ' characters. The item cannot be read.');
       o.text = it.text;
       o.size = pickVal(it.size, inLim(it.size, FONT_MIN_PX, FONT_MAX_PX, unit), rnd(+it.size), fromPx(DEFAULT_TEXT_PX, unit), 'size', where, problems);
       o.font = pickVal(it.font, Object.hasOwn(FONTS, it.font), it.font, 'sans', 'font', where, problems);
@@ -1570,8 +1630,8 @@ function shapeEl(it, scale = spu(), box = null) {
 // A hex color for an SVG attribute that has a separate opacity (stop-color, flood-color): [#rgb or #rrggbb, alpha or null].
 // Some SVG importers do not read #rrggbbaa, so the export writes the alpha as an opacity.
 function splitAlpha(c) {
-  if (c.length !== 9) return [c, null];
-  return [c.slice(0, 7), rnd(parseInt(c.slice(7), 16) / 255)];
+  if (c.length !== HEX_ALPHA_LEN) return [c, null];
+  return [c.slice(0, HEX_ALPHA_LEN - 2), rnd(parseInt(c.slice(HEX_ALPHA_LEN - 2), HEX) / ALPHA_MAX)];
 }
 // The SVG element of a gradient. The data is relative to the own box b of the item; the element uses userSpaceOnUse
 // with the values in drawing units. objectBoundingBox would distort the angle in a box that is not square, and it
@@ -1628,6 +1688,25 @@ function fxFilterEl(it, b) {
   return f;
 }
 
+// The export writes the numbers of the attributes with the display precision of the unit (DEC_MAX decimals), so that the
+// file has no float noise and no long numbers. A number that has fewer than SHOW_DIGITS significant digits at that step
+// keeps SHOW_DIGITS significant digits: a thin outline or a small offset stays. The data keeps its full values. Colors, ids, references and the text of text items do not change.
+const EXPORT_KEEP_ATTRS = new Set(['id', 'fill', 'stroke', 'stop-color', 'flood-color', 'clip-path', 'filter', 'font-family', 'xmlns']);
+const DEC_NUM_RE = /-?(?:\d+\.\d*|\.\d+)(?:e[-+]?\d+)?|-?\d+e[-+]?\d+/gi;   // only numbers with a point or an exponent: integers stay
+const EXPORT_DEC_MAX = 20;   // the most decimals of toFixed
+function exportNum(v, u) {
+  if (!Number.isFinite(v) || v === 0) return 0;
+  const d = Math.max(DEC_MAX[u], SHOW_DIGITS - 1 - Math.floor(Math.log10(Math.abs(v))));
+  return +v.toFixed(Math.min(d, EXPORT_DEC_MAX)) || 0;
+}
+function roundAttrs(el, u) {
+  for (const a of [...el.attributes]) {
+    if (EXPORT_KEEP_ATTRS.has(a.name)) continue;
+    const t = a.value.replace(DEC_NUM_RE, m => String(exportNum(Number(m), u)));
+    if (t !== a.value) el.setAttribute(a.name, t);
+  }
+  for (const c of el.children) roundAttrs(c, u);
+}
 // The export: a standalone SVG file of the drawing, without hidden items.
 function exportSvg(d) {
   const ser = new XMLSerializer();
@@ -1641,6 +1720,7 @@ function exportSvg(d) {
     const e = shapeEl(it, upx(d.unit)); e.setAttribute('id', it.id); const t = rotAttr(it); if (t) e.setAttribute('transform', t); return e;
   };
   for (const it of d.items) if (!it.hidden) { const e = node(it); if (e) kids.push(e); }
+  roundAttrs(root, d.unit); for (const e of kids) roundAttrs(e, d.unit);
   // One line for each top-level element. No line breaks inside an element: they change the layout of text.
   const open = ser.serializeToString(root).replace(/\/>$/, '>');
   const body = kids.map(e => ser.serializeToString(e).replace(' xmlns="' + NS + '"', ''));
@@ -1673,6 +1753,8 @@ const CUTS_MAX = 20 * POINTS_MAX;   // work budget: more split points than this 
 const COMBINE_BUDGET_MS = 1500;  // work budget in time: the page does not freeze longer than this; the operation then stops ("too complex")
 const BUDGET_CHECK_STEPS = 1024; // the time budget is read once in this many loop steps (performance.now has a cost)
 const INSIDE_STEP = 1e-6;        // a test point for the ring depth: this part of the edge length into the ring from the edge center
+// The tagged error of the work budget: only this error means "too complex". Another error is a bug, and it is not hidden.
+class BudgetError extends Error { constructor() { super('too complex'); this.name = 'BudgetError'; } }
 const SPLIT_ROUNDS_MAX = 12;     // rounds of the edge split; more rounds mean that the snapped points do not settle (this does not occur in practice)
 const COMBINE_OPS = {            // the boolean operations: [button label, button title]
   union: ['Union', 'All selected shapes together, as one item'],
@@ -1775,7 +1857,7 @@ function worldRings(it, tol) {
 function clipRings(operands, keep, tol = 0) {
   const t0 = performance.now();
   let steps = 0;
-  const budget = () => { if (++steps % BUDGET_CHECK_STEPS === 0 && performance.now() - t0 > COMBINE_BUDGET_MS) throw new Error('too complex'); };
+  const budget = () => { if (++steps % BUDGET_CHECK_STEPS === 0 && performance.now() - t0 > COMBINE_BUDGET_MS) throw new BudgetError(); };
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const op of operands) for (const r of op.rings) for (const [x, y] of r) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   const half = Math.max(x1 - x0, y1 - y0) / 2;
@@ -1801,7 +1883,7 @@ function clipRings(operands, keep, tol = 0) {
     let nCuts = 0;
     const cut = (i, p) => {
       const e = edges[i]; if (same(p, e.a) || same(p, e.b)) return;
-      if (++nCuts > CUTS_MAX) throw new Error('too complex');
+      if (++nCuts > CUTS_MAX) throw new BudgetError();
       if (!cuts.has(i)) cuts.set(i, []); cuts.get(i).push(p);
     };
     // Sweep on x: only edges with overlapping x ranges can meet.
@@ -1824,7 +1906,7 @@ function clipRings(operands, keep, tol = 0) {
       }
     }
     if (!cuts.size) break;
-    if (round >= SPLIT_ROUNDS_MAX) throw new Error('too complex');   // the snapped points do not settle
+    if (round >= SPLIT_ROUNDS_MAX) throw new BudgetError();   // the snapped points do not settle
     const next = [];
     edges.forEach((e, i) => {
       const cs = cuts.get(i);
@@ -1982,7 +2064,10 @@ function combine(op) {
   const operand = it => it.type !== 'group' ? leafOp(it) : { rings: clipRings(leavesOf(it).map(leafOp), s => s.size > 0, tol), evenodd: false };
   const keep = { union: s => s.size > 0, intersect: s => s.size === K, front: s => s.has(K - 1) && s.size === 1, back: s => s.has(0) && s.size === 1 }[op];
   let rings;
-  try { rings = clipRings(items.map(operand), keep, tol); } catch (e) { toast('Not done: the shapes are too complex for this operation (too many crossings).'); return; }
+  try { rings = clipRings(items.map(operand), keep, tol); } catch (e) {
+    if (!(e instanceof BudgetError)) { toast('Not done: an error in the operation (' + errText(e) + ').'); throw e; }   // a bug: the console shows it
+    toast('Not done: the shapes are too complex for this operation (too many crossings).'); return;
+  }
   if (!rings.length) { toast('Not done: the result is empty.'); return; }
   const n = rings.reduce((s, r) => s + r.length, 0);
   if (n > POINTS_MAX) { toast('Not done: the result has ' + n + ' points (at most ' + POINTS_MAX + ').'); return; }
@@ -2040,6 +2125,7 @@ function closeSel() {
 let store = null;
 let D = emptyDrawing();          // the current clean drawing
 let problems = [];
+let keptRaw = [];                // items that cannot be read: [{ parent, raw }]. The save writes them back (see KEEP)
 let readOnly = false;
 let sel = [];                    // ids of the selected items
 let tool = 'select';
@@ -2126,7 +2212,8 @@ const textOnly = it => leavesOf(it).every(l => l.type === 'text');   // text kee
 const groupDepth = it => it.type === 'group' ? 1 + Math.max(0, ...it.items.map(groupDepth)) : 0;   // levels of groups in an item; 0 for a leaf
 // The number of items in the tree, groups too. visible: not the hidden items and the items in hidden groups.
 function countItems(visible) { let n = 0; const go = list => { for (const it of list) { if (visible && it.hidden) continue; n++; if (it.type === 'group') go(it.items); } }; go(D.items); return n; }
-const allIds = () => { const s = new Set(); walkItems(it => { s.add(it.id); }); return s; };
+// The ids of the tree, and the ids of the kept items that cannot be read: a new item does not take such an id (KEEP).
+const allIds = () => { const s = new Set(); walkItems(it => { s.add(it.id); }); for (const k of keptRaw) if (isObj(k.raw) && typeof k.raw.id === 'string') s.add(k.raw.id); return s; };
 // The list of the current level: the items of the group that the user went into, or the top-level items.
 const levelList = () => { const g = entered && byId(entered); return g && g.type === 'group' ? g.items : D.items; };
 // The item that a click on the leaf leafId selects: the item of the current level that contains it. A click outside
@@ -2202,13 +2289,21 @@ function change(fn) {
 function pushUndo(before) { undoStack.push(before); if (undoStack.length > UNDO_MAX) undoStack.shift(); redoStack = []; }
 function undo() {
   if (readOnly || drag || !undoStack.length) return;
+  const u = D.unit;
   redoStack.push(JSON.stringify(D)); D = JSON.parse(undoStack.pop());
-  sel = sel.filter(byId); pivot = null; hoverId = null; scheduleSave(); render();   // render: a level that is gone goes up (normSel)
+  afterStep(u);
 }
 function redo() {
   if (readOnly || drag || !redoStack.length) return;
+  const u = D.unit;
   undoStack.push(JSON.stringify(D)); D = JSON.parse(redoStack.pop());
-  sel = sel.filter(byId); pivot = null; hoverId = null; scheduleSave(); render();
+  afterStep(u);
+}
+// After undo or redo. The grid step is a view setting (not in undo): a step back to another unit sets the round grid
+// step of that unit, as a unit change does (setUnit).
+function afterStep(oldUnit) {
+  if (D.unit !== oldUnit) V.grid_px = gridPxFor(D.unit);
+  sel = sel.filter(byId); pivot = null; hoverId = null; scheduleSave(); render();   // render: a level that is gone goes up (normSel)
 }
 
 // ================================================================ storage (as in Mini UI Designer)
@@ -2267,7 +2362,11 @@ function localStore() {
 
 let rev = 0;
 let saving = false, saveAgain = false;
-const ownTexts = new Set();      // drawings that this page wrote: their echoes from the database are not remote changes
+// Drawings that this page wrote: their echoes from the database are not remote changes. One write runs at a time, so
+// only the last OWN_TEXTS_MAX writes can still have an echo on the way; older texts go (the list does not grow).
+// Only with the database: localStorage has no watch, so no echo comes.
+const ownTexts = [];
+const OWN_TEXTS_MAX = 2;
 let heldRemote = null;           // a remote version that came during a drag
 function scheduleSave() {
   if (readOnly) return;
@@ -2285,19 +2384,30 @@ async function save() {
   // Write the cleaned drawing: other clients and Claude then read the same data as this page.
   const c = cleanDrawing({ unit: D.unit, ratio: D.ratio, w: D.w, h: D.h, bg: D.bg, guides: D.guides, items: D.items });
   if (c.problems.length) { problems = c.problems; renderProblems(); }
-  const doc = { ...c.drawing, view: V, rev, by: 'user', at: nowUtc() };
+  const doc = { ...c.drawing, items: keepRaw(c.drawing.items), view: V, rev, by: 'user', at: nowUtc() };
   const text = JSON.stringify(c.drawing);
-  ownTexts.add(text);
+  if (store.mode === 'artifact') { ownTexts.push(text); if (ownTexts.length > OWN_TEXTS_MAX) ownTexts.shift(); }
   try {
     if (!schemaWritten) { await store.set(SCHEMA_PATH, { version: SCHEMA_VERSION }); schemaWritten = true; }
     await store.set(DOC_PATH, doc);
     lastWritten = text;
     setStatus('Saved ' + new Date().toLocaleTimeString() + '.');
-  } catch (e) { ownTexts.delete(text); setStatus('Save error: ' + errText(e) + '. Changes are only in this page.', true); }
+  } catch (e) { const i = ownTexts.lastIndexOf(text); if (i >= 0) ownTexts.splice(i, 1); setStatus('Save error: ' + errText(e) + '. Changes are only in this page.', true); }
   saving = false;
   if (saveAgain) { saveAgain = false; save(); }
 }
 
+// The items to write: the clean items and the kept items that cannot be read (KEEP). A kept item goes back into its
+// group when the group is still there, else to the top level. It goes to the end of its list: an item with a double id
+// stays after the item that the page reads, so the next load reads the same item.
+function keepRaw(items) {
+  if (!keptRaw.length) return items;
+  const out = JSON.parse(JSON.stringify(items)), groups = new Map();
+  const go = list => { for (const it of list) if (it.type === 'group') { groups.set(it.id, it); go(it.items); } };
+  go(out);
+  for (const k of keptRaw) (groups.has(k.parent) ? groups.get(k.parent).items : out).push(k.raw);
+  return out;
+}
 // A new version from the database, for example a change of Claude.
 // The remote version wins over local edits that are not saved yet: they go to Undo, and the user is told.
 function onRemote(raw) {
@@ -2306,7 +2416,9 @@ function onRemote(raw) {
   const r = cleanDrawing(raw);
   const text = JSON.stringify(r.drawing);
   if (isNum(raw.rev, 0, Number.MAX_SAFE_INTEGER)) rev = Math.max(rev, raw.rev);
-  if (ownTexts.has(text)) { ownTexts.delete(text); return; }
+  const own = ownTexts.indexOf(text);
+  if (own >= 0) { ownTexts.splice(0, own + 1); return; }   // this echo, and the older texts before it: their echoes do not come after it
+  keptRaw = r.kept;
   if (text === JSON.stringify(D)) {
     lastWritten = text; problems = r.problems;
     if (r.view && JSON.stringify(r.view) !== JSON.stringify(V) && !saveTimer && !saving) { V = r.view; render(); } else renderProblems();
@@ -2517,7 +2629,7 @@ function setCommentMode(on) {
   if (cmMode) { if (tool !== 'select') setTool('select'); setTab('comments'); } else pendingArea = null;
   $('#comment-mode').setAttribute('aria-pressed', String(cmMode));
   const mb = $('#mode-banner'); mb.textContent = cmMode ? 'Comment mode · click an item or drag an area · Esc ends' : ''; mb.hidden = !cmMode;
-  setStatus(cmMode ? 'Comment mode: click an item, or drag over an area.' : 'Edit mode.');
+  setStatus(cmMode ? 'Comment mode: click an item, or drag over an area.' : '');
   render();
 }
 // Comment mode: a drag marks an area in the drawing (no snapping); a click takes the item under the pointer, or the drawing.
@@ -2562,8 +2674,14 @@ function renderPins() {
     pins.push([c, b]);
   }
   const box = drag && drag.kind === 'carea' ? drag.box : null;
-  const key = canon([cmVersion, px, tool, activeCm, pendingArea, box, D.unit, pins.map(([c, b]) => [c.id, b])]);
-  if (key === pinKey) return;
+  const key = canon([cmVersion, px, tool, activeCm, pendingArea, box, D.unit, pins.map(([c]) => c.id)]);
+  const place = ([, b]) => 'translate(' + (b.x + b.w) + ' ' + b.y + ') scale(' + px + ')';
+  // Only the places changed (a drag moves an item with a pin): move the pins, do not build them again (C3: many pins
+  // cost much time on each pointer move).
+  if (key === pinKey) {
+    const els = gPins.querySelectorAll('.cpin');
+    if (els.length === pins.length) { pins.forEach((pn, i) => { const t = place(pn); if (els[i].getAttribute('transform') !== t) els[i].setAttribute('transform', t); }); return; }
+  }
   pinKey = key;
   const focused = document.activeElement && document.activeElement.closest ? document.activeElement.closest('.cpin') : null;
   const refocus = focused ? focused.dataset.comment : null;
@@ -2581,7 +2699,7 @@ function renderPins() {
     const x0 = c.area ? -PIN_AREA_IN_PX - off - w : PIN_ITEM_OUT_PX + off, yb = c.area ? PIN_H_PX - PIN_AREA_UP_PX : -PIN_ITEM_OUT_PX;
     const short = c.text.slice(0, PIN_TEXT_MAX_CHARS);
     const g = svgEl('g', { class: 'cpin' + (c.waiting === 'user' ? ' user' : ''), 'data-comment': c.id, tabindex: '0', role: 'button',
-      'aria-label': 'Comment ' + label + ': ' + short, transform: 'translate(' + (b.x + b.w) + ' ' + b.y + ') scale(' + px + ')' });
+      'aria-label': 'Comment ' + label + ': ' + short, transform: place([c, b]) });
     const tip = svgEl('title'); tip.textContent = label + ' ' + short;
     const t = svgEl('text', { x: x0 + w / 2, y: yb - PIN_H_PX / 2, 'font-size': PIN_FONT_PX, 'font-weight': SEL_LABEL_WEIGHT, 'font-family': FONTS.sans,
       'text-anchor': 'middle', 'dominant-baseline': 'central', fill: '#ffffff', 'pointer-events': 'none' });
@@ -2618,8 +2736,8 @@ function renderCommentsPane(mode) {
   const ta = h('textarea', { id: 'new-cm', 'data-fk': 'new', 'aria-label': 'New comment', placeholder: 'Comment on ' + where + '…', maxlength: String(CM_TEXT_MAX_CHARS), disabled: ro });
   ta.value = cmDraft;
   ta.addEventListener('input', () => { cmDraft = ta.value; });
-  const kindSel = h('select', { 'data-fk': 'kind', 'aria-label': 'Kind', title: 'change: Claude changes the drawing. question: Claude answers. note: for information.', disabled: ro },
-    ...CM_KINDS.map(k => h('option', { value: k, selected: k === cmKind }, k)));
+  const kindSel = h('select', { 'data-fk': 'kind', 'aria-label': 'Kind', title: 'Change: Claude changes the drawing. Question: Claude answers. Note: for information.', disabled: ro },
+    ...CM_KINDS.map(k => h('option', { value: k, selected: k === cmKind }, k[0].toUpperCase() + k.slice(1))));
   kindSel.addEventListener('change', () => { cmKind = kindSel.value; });
   const post = () => addComment(ta.value, kindSel.value);
   ta.addEventListener('keydown', ev => {
@@ -2641,7 +2759,7 @@ function renderCommentsPane(mode) {
 
   const counts = { open: comments.filter(c => c.status === 'open').length, done: comments.filter(c => c.status === 'done').length, all: comments.length };
   const fbtn = (k, label) => h('button', { type: 'button', 'data-fk': 'f-' + k, 'aria-pressed': String(cmFilter === k), onclick: () => { cmFilter = k; renderCommentsPane(); } }, label + ' (' + counts[k] + ')');
-  pane.append(h('div', { class: 'acts' }, h('span', { class: 'seg', role: 'group', 'aria-label': 'Show' }, fbtn('open', 'Open'), fbtn('done', 'Resolved'), fbtn('all', 'All'))));
+  pane.append(h('div', { class: 'acts cm-filter' }, h('span', { class: 'seg', role: 'group', 'aria-label': 'Show' }, fbtn('open', 'Open'), fbtn('done', 'Resolved'), fbtn('all', 'All'))));
   const list = cmFilter === 'all' ? comments : comments.filter(c => c.status === cmFilter);
   if (!list.length) pane.append(h('div', { class: 'empty-state' }, h('b', { text: cmFilter === 'done' ? 'No resolved comments yet.' : 'No comments yet.' }),
     h('span', { class: 'hint', text: 'Use Comment in the toolbar, then click an item or drag an area.' })));
@@ -2650,8 +2768,10 @@ function renderCommentsPane(mode) {
     let anchor;
     if (c.area) {
       const b = areaIn(c.area);
-      anchor = h('button', { type: 'button', class: 'lnk link', 'data-fk': 'area:' + c.id, title: 'Area x ' + shown(b.x) + ', y ' + shown(b.y) + ', ' + shown(b.w) + ' × ' + shown(b.h) + ' ' + D.unit,
-        onclick: () => { activeCm = activeCm === c.id ? null : c.id; renderCmViews(); } }, activeCm === c.id ? 'hide area' : 'show area');
+      // "on area", as "on <item>": a click shows or hides the area on the canvas.
+      anchor = h('button', { type: 'button', class: 'lnk link', 'data-fk': 'area:' + c.id, 'aria-pressed': String(activeCm === c.id),
+        title: (activeCm === c.id ? 'Hide' : 'Show') + ' the area: x ' + fmt(b.x) + ', y ' + fmt(b.y) + ', ' + fmt(b.w) + ' × ' + fmt(b.h) + ' ' + D.unit,
+        onclick: () => { activeCm = activeCm === c.id ? null : c.id; renderCmViews(); } }, 'on area');
     } else if (c.item) {
       const it = items.get(c.item);
       anchor = it ? h('button', { type: 'button', class: 'lnk link', 'data-fk': 'item:' + c.id, onclick: () => { selectItem(c.item); render(); } }, 'on ' + (it.name || it.id)) : h('span', { text: 'item removed' });
@@ -2709,7 +2829,7 @@ function buildCanvas() {
   gridLine = svgEl('path', { fill: 'none', stroke: '#1660e8', 'stroke-opacity': '0.18', 'vector-effect': 'non-scaling-stroke' });
   gridPat.appendChild(gridLine); defs.appendChild(gridPat);
   const shadow = svgEl('filter', { id: 'shadow', x: '-5%', y: '-5%', width: '110%', height: '110%' });
-  shadowEl = svgEl('feDropShadow', { dx: 0, 'flood-opacity': 0.25 });
+  shadowEl = svgEl('feDropShadow', { dx: 0, 'flood-opacity': PAGE_SHADOW_OPACITY });
   shadow.appendChild(shadowEl);
   defs.appendChild(shadow);
   // The checker tile is 1 x 1 in its own units; patternTransform gives it the size in drawing units.
@@ -2758,7 +2878,8 @@ function layoutCanvas() {
   artBg.setAttribute('fill', D.bg || 'url(#checker)');
   gridRect.setAttribute('width', String(D.w)); gridRect.setAttribute('height', String(D.h));
   const gst = gridStep();
-  const gs = $('#grid-size'); gs.min = String(rnd(lim(GRID_MIN_PX))); if (document.activeElement !== gs) gs.value = String(gst);
+  const gs = $('#grid-size'); gs.min = String(rnd(lim(GRID_MIN_PX))); if (document.activeElement !== gs) gs.value = String(fmt(gst));
+  $('#grid-unit').textContent = D.unit; gs.setAttribute('aria-label', 'Grid step (' + D.unit + ')'); gs.title = 'Grid step in ' + D.unit;
   gridPat.setAttribute('width', String(gst)); gridPat.setAttribute('height', String(gst));
   gridLine.setAttribute('d', 'M' + gst + ' 0H0V' + gst);
   gGrid.style.display = V.grid && gst * spu() >= GRID_SHOW_MIN_PX ? '' : 'none';
@@ -2771,7 +2892,7 @@ function layoutCanvas() {
   $('#snap-btn').title = 'Snap to page, objects, grid or guides (' + (anySnap ? 'on' : 'off') + ')';
   $('#snap-btn').setAttribute('aria-label', 'Snap (' + (anySnap ? 'on' : 'off') + ')');
   $('.canvas-wrap').classList.toggle('guides-edit', V.guides && !readOnly && !cmMode);
-  $('#zoom-val').textContent = (zoom >= ZOOM_ROUND_MIN ? Math.round(zoom * 100) : +(zoom * 100).toPrecision(2)) + '%';
+  $('#zoom-val').textContent = (zoom >= ZOOM_ROUND_MIN ? Math.round(zoom * PCT) : +(zoom * PCT).toPrecision(ZOOM_LOW_DIGITS)) + '%';
 }
 
 // The element of each item is kept while the item and the zoom stay the same (M10): a render after a selection change or
@@ -2792,8 +2913,9 @@ function cachedShapeEl(it, prev) {
 }
 // The box of a text comes from the browser (getBBox) and is known only when the text is on the screen. A text with a
 // gradient or an effect is built again with its true box, so that the gradient spans the text and the filter region holds it.
-function fitTextDefs() {
-  walkItems(it => {
+function fitTextDefs(only) {
+  const each = only ? fn => fn(only) : walkItems;
+  each(it => {
     const el = it.type === 'text' && (isGrad(it.fill) || isGrad(it.stroke) || it.fx) && shapeEls.get(it.id), c = elCache.get(it.id);
     if (!el || !el.isConnected || !c || c.fit) return;
     // A canvas that does not show (display none) has no layout: the box is empty. The next render tries again.
@@ -2815,25 +2937,40 @@ function renderList(list, parent, lockedAbove, prev) {
       parent.appendChild(gg);
       continue;
     }
-    const g = svgEl('g', { 'data-id': it.id, transform: rotAttr(it) });
-    if ((locked && !cmMode) || tool !== 'select') g.setAttribute('pointer-events', 'none');   // comment mode: a locked item can get a comment
-    const e = cachedShapeEl(it, prev);
-    g.appendChild(e); shapeEls.set(it.id, e);
-    // Thin or unfilled shapes get an invisible wide line, so that a click can hit them.
-    if (it.type === 'line' || it.fill === 'none' || it.sw * spu() < HIT_STROKE_PX) {
-      if (it.type !== 'text') {
-        const hit = geomEl(it);
-        hit.setAttribute('fill', 'none'); hit.setAttribute('stroke', 'transparent');
-        hit.setAttribute('stroke-width', String(Math.max(it.sw, HIT_STROKE_PX / spu())));
-        hit.setAttribute('pointer-events', 'stroke');
-        if (outlineAlign(it)) {   // the hit area follows the cut outline: inside or outside of the edge only
-          hit.setAttribute('stroke-width', String(Math.max(2 * it.sw, HIT_STROKE_PX / spu())));
-          hit.setAttribute('clip-path', 'url(#' + it.id + '.clip)');
-        }
-        g.appendChild(hit);
-      }
+    parent.appendChild(itemG(it, locked, prev));
+  }
+}
+// The element of one item (not a group): a g with the turn, the shape, and an invisible hit line for a thin shape.
+function itemG(it, locked, prev) {
+  const g = svgEl('g', { 'data-id': it.id, transform: rotAttr(it) });
+  if ((locked && !cmMode) || tool !== 'select') g.setAttribute('pointer-events', 'none');   // comment mode: a locked item can get a comment
+  const e = cachedShapeEl(it, prev);
+  g.appendChild(e); shapeEls.set(it.id, e);
+  // Thin or unfilled shapes get an invisible wide line, so that a click can hit them.
+  if (it.type !== 'text' && (it.type === 'line' || it.fill === 'none' || it.sw * spu() < HIT_STROKE_PX)) {
+    const hit = geomEl(it);
+    hit.setAttribute('fill', 'none'); hit.setAttribute('stroke', 'transparent');
+    hit.setAttribute('stroke-width', String(Math.max(it.sw, HIT_STROKE_PX / spu())));
+    hit.setAttribute('pointer-events', 'stroke');
+    if (outlineAlign(it)) {   // the hit area follows the cut outline: inside or outside of the edge only
+      hit.setAttribute('stroke-width', String(Math.max(2 * it.sw, HIT_STROKE_PX / spu())));
+      hit.setAttribute('clip-path', 'url(#' + it.id + '.clip)');
     }
-    parent.appendChild(g);
+    g.appendChild(hit);
+  }
+  return g;
+}
+// During a drag (move, resize, turn), only the elements of the moved items are built again, in their place (C3): a
+// full render of a large drawing on each pointer move is slow. The render at the end of the drag builds all again.
+const REDRAW_ALL_PART = 0.5;   // more moved items than this part of the shown items: one full build is faster than many replaces
+function redrawItems(items) {
+  const leaves = items.flatMap(leavesOf);
+  if (leaves.length > REDRAW_ALL_PART * shapeEls.size) { renderShapes(); return; }
+  for (const it of leaves) {
+    const old = shapeEls.get(it.id), g = old && old.parentNode;
+    if (!g || !g.isConnected) continue;   // a hidden item has no element
+    g.replaceWith(itemG(it, effLocked(it), elCache));
+    fitTextDefs(it);
   }
 }
 
@@ -2860,7 +2997,7 @@ function renderOverlay() {
   const rotHandlesShown = rotMode && items.length && !readOnly && !cmMode && tool === 'select' && items.some(it => !effLocked(it));
   if (ub && !(drag && drag.kind === 'draw')) {
     const lb = items.length === 1 ? bboxOf(items[0]) : ub;   // one item: its own size, also when it is turned
-    const txt = (items.length === 1 ? (items[0].type === 'group' ? items[0].name || 'group' : items[0].type) : items.length + ' items') + ' · ' + shown(lb.w) + ' × ' + shown(lb.h) + ' ' + D.unit + (items.length === 1 && items[0].rot ? ' · ' + uiDeg(items[0].rot) + '°' : '');
+    const txt = (items.length === 1 ? (items[0].type === 'group' ? items[0].name || 'group' : items[0].type) : items.length + ' items') + ' · ' + fmt(lb.w) + ' × ' + fmt(lb.h) + ' ' + D.unit + (items.length === 1 && items[0].rot ? ' · ' + uiDeg(items[0].rot) + '°' : '');
     const fs = SEL_LABEL_FONT_PX * px, padx = SEL_LABEL_PAD_PX * px, cx = ub.x + ub.w / 2, ty = ub.y + ub.h + (SEL_LABEL_GAP_PX + (rotHandlesShown ? ROT_HANDLE_OUT_PX + 2 * ROT_HANDLE_R_PX : 0)) * px;   // below the rotation handles
     const bg = svgEl('rect', { y: ty, height: fs * SEL_LABEL_LINE, rx: SEL_LABEL_R_PX * px, fill: SEL_COLOR, 'pointer-events': 'none' });
     const t = svgEl('text', { x: cx, y: ty + fs * SEL_LABEL_BASE, 'font-size': fs, 'font-weight': SEL_LABEL_WEIGHT, 'font-family': 'system-ui, sans-serif', 'text-anchor': 'middle', fill: '#ffffff', 'pointer-events': 'none' });
@@ -2910,8 +3047,8 @@ function renderOverlay() {
   // The page and item lines of the current snap.
   const m = MARGIN_PX / spu();
   if (!drag && !draft) snapLines = { x: [], y: [] };   // lines show only during a drag or a path in progress
-  for (const x of snapLines.x) gOver.appendChild(svgEl('line', { x1: x, x2: x, y1: -m, y2: D.h + m, style: 'stroke: var(--ed-pin)', 'stroke-width': px, 'pointer-events': 'none' }));
-  for (const y of snapLines.y) gOver.appendChild(svgEl('line', { y1: y, y2: y, x1: -m, x2: D.w + m, style: 'stroke: var(--ed-pin)', 'stroke-width': px, 'pointer-events': 'none' }));
+  for (const x of snapLines.x) gOver.appendChild(svgEl('line', { x1: x, x2: x, y1: -m, y2: D.h + m, class: 'snap-line', 'stroke-width': px, 'pointer-events': 'none' }));
+  for (const y of snapLines.y) gOver.appendChild(svgEl('line', { y1: y, y2: y, x1: -m, x2: D.w + m, class: 'snap-line', 'stroke-width': px, 'pointer-events': 'none' }));
   // The rubber band of a draw drag, and the path in progress.
   if (drag && drag.kind === 'draw' && drag.temp) {
     const e = shapeEl(drag.temp); e.setAttribute('pointer-events', 'none'); e.setAttribute('opacity', String(PREVIEW_OPACITY)); gOver.appendChild(e);
@@ -2938,7 +3075,7 @@ function renderGuides() {
       opacity: moving ? (drag.del ? GUIDE_DEL_OPACITY : GUIDE_DRAG_OPACITY) : null }));
     if (active) {
       const hit = svgEl('line', { ...a, class: 'gd ' + axis, 'data-guide': axis + ':' + i, stroke: 'transparent', 'stroke-width': GUIDE_HIT_PX * px, 'pointer-events': 'stroke' });
-      const t = svgEl('title'); t.textContent = (axis === 'x' ? 'Vertical' : 'Horizontal') + ' guide ' + g.pos + ' ' + D.unit + '. Drag to move, onto the ruler to delete. Double-click: exact value.';
+      const t = svgEl('title'); t.textContent = (axis === 'x' ? 'Vertical' : 'Horizontal') + ' guide ' + fmt(g.pos) + ' ' + D.unit + '. Drag to move, onto the ruler to delete. Double-click: exact value.';
       hit.appendChild(t); gGuideHits.appendChild(hit);
     }
   });
@@ -2955,7 +3092,7 @@ function drawRulers() {
   const k = spu();
   let label = nice(RULER_LABEL_PX / k);
   if (label * k < RULER_LABEL_PX) label = nice(label * LABEL_GROW);   // nice() can round down: make sure of the distance
-  const tick = [label / 10, label / 5, label / 2, label].find(t => t * k >= RULER_TICK_PX);
+  const tick = RULER_DIVS.map(n => label / n).find(t => t * k >= RULER_TICK_PX);
   for (const [id, axis] of [['#ruler-top', 'x'], ['#ruler-left', 'y']]) {
     const cv = $(id), r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
     cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
@@ -2995,8 +3132,10 @@ function render() {
   flagCache = null;   // the tree or a flag can have changed (undo, a remote change)
   normSel();
   const k = sel.join(' ');
-  if (k !== selKey) {
+  const newSel = k !== selKey;
+  if (newSel) {
     if (rotMode) { rotMode = false; setModeStatus(); } pivot = null; selKey = k;
+    tabScroll.inspect = 0;   // a new selection: Inspect starts at the top (its fields are of another item)
     for (const id of sel) for (const n of pathOf(id).slice(0, -1)) closedGroups.delete(n.id);   // the groups around a new selection open in Layers, so that its rows show
   }
   layoutCanvas();
@@ -3004,8 +3143,12 @@ function render() {
   renderGuides();
   renderOverlay();
   art.classList.toggle('tool-draw', tool !== 'select');
+  $('#tool-hint').textContent = toolHint(tool);   // also after a unit change
   art.classList.toggle('cmode', cmMode);
   $('#comment-mode').disabled = readOnly;
+  // Read-only: the draw tools and the swatches are off (they would change the drawing).
+  for (const b of document.querySelectorAll('#tools .pick')) b.disabled = readOnly && b.dataset.tool !== 'select';
+  for (const b of document.querySelectorAll('#swatches .sw')) b.disabled = readOnly;
   renderCmBadge();
   renderLevelBar();
   $('#undo').disabled = readOnly || !undoStack.length;
@@ -3013,6 +3156,7 @@ function render() {
   // The panel is built again: keep the focus on the same control (by its label) for keyboard users.
   const fa = document.activeElement, key = fa && fa.closest && fa.closest('.panel-body') ? fa.getAttribute('aria-label') : null;
   renderPanel();
+  if (newSel && tab === 'inspect') $('.panel-body').scrollTop = 0;
   if (key) { const el = [...document.querySelectorAll('.panel-body [aria-label]')].find(e => e.getAttribute('aria-label') === key && !e.closest('[hidden]')); if (el) el.focus(); }
   renderProblems();
   drawRulers();
@@ -3246,7 +3390,7 @@ function onMove(ev) {
   }
   if (drag.kind === 'pivot') {
     const q = snapPoint(p); pivot = { x: q.x, y: q.y };
-    guideTip(ev, 'Center ' + shown(q.x) + ', ' + shown(q.y) + ' ' + D.unit);
+    guideTip(ev, 'Center ' + fmt(q.x) + ', ' + fmt(q.y) + ' ' + D.unit);
     renderOverlay(); return;
   }
   if (drag.kind === 'rotate') {
@@ -3262,7 +3406,7 @@ function onMove(ev) {
     });
     document.body.classList.add('rotating');
     guideTip(ev, one ? uiDeg(byId(drag.orig[0].id) ? byId(drag.orig[0].id).rot || 0 : 0) + '°' : 'Δ ' + normDeg(-delta) + '°');
-    renderShapes(); renderOverlay();
+    redrawItems(drag.orig.map(o => byId(o.id)).filter(Boolean)); renderOverlay();
     return;
   }
   if (drag.kind === 'move') {
@@ -3274,8 +3418,9 @@ function onMove(ev) {
     if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) { dy = 0; lockY = true; } else { dx = 0; lockX = true; } }   // move on one axis
     if (drag.box) ({ dx, dy } = snapBox(drag.box, dx, dy, new Set(drag.orig.map(o => o.id)), lockX, lockY));
     drag.last = { dx, dy };
-    for (const o of drag.orig) { const it = byId(o.id); if (!it) continue; Object.assign(it, JSON.parse(JSON.stringify(o))); moveItem(it, dx, dy); }
-    renderShapes(); renderOverlay();
+    const moved = [];
+    for (const o of drag.orig) { const it = byId(o.id); if (!it) continue; Object.assign(it, JSON.parse(JSON.stringify(o))); moveItem(it, dx, dy); moved.push(it); }
+    redrawItems(moved); renderOverlay();
   } else if (drag.kind === 'resize') {
     const axes = (/[ew]/.test(drag.h) ? 'x' : '') + (/[ns]/.test(drag.h) ? 'y' : '');
     const it = byId(drag.orig.id), ob = drag.ob, rot = drag.orig.rot || 0, c0 = centerOf(ob);
@@ -3297,7 +3442,7 @@ function onMove(ev) {
       const ay = drag.h.includes('n') ? ob.y + ob.h : drag.h.includes('s') ? ob.y : c0[1];
       keepAnchor(it, ax, ay, c0);
     }
-    renderShapes(); renderOverlay();
+    redrawItems([it]); renderOverlay();
   } else if (drag.kind === 'draw') {
     const q = snapPoint(p), s = drag.start;
     let x1 = q.x, y1 = q.y;
@@ -3398,7 +3543,7 @@ function moveGuide(d, p, ev) {
   const q = snapPoint(p, new Set(), d.axis, false);
   d.pos = d.axis === 'x' ? q.x : q.y;
   d.del = !!ev && onRuler(d, ev);
-  guideTip(ev, d.del ? 'Delete' : d.axis + ' ' + shown(d.pos) + ' ' + D.unit);
+  guideTip(ev, d.del ? 'Delete' : d.axis + ' ' + fmt(d.pos) + ' ' + D.unit);
   renderGuides(); renderOverlay();
 }
 // A small tip next to the pointer with the guide value, or "Delete" over the ruler (as in Mini UI Designer).
@@ -3415,8 +3560,8 @@ function onRuler(d, ev) {
 }
 // A guide position that can be added or moved: no other guide there, in the limits. Else a message, and false.
 function guideOk(axis, pos, skip) {
-  if (!Number.isFinite(pos) || Math.abs(pos) > lim(COORD_MAX_PX)) { toast('Not done: the position is outside the limits.'); return false; }
-  if (D.guides[axis].some((g, i) => i !== skip && g.pos === rnd(pos))) { toast('Not done: a guide is already at ' + rnd(pos) + '.'); return false; }
+  if (!Number.isFinite(pos) || Math.abs(pos) > lim(COORD_MAX_PX)) { toast('Not done: the position must be ' + rangeText(-lim(COORD_MAX_PX), lim(COORD_MAX_PX), DEC_MAX[D.unit], D.unit) + '.'); return false; }
+  if (D.guides[axis].some((g, i) => i !== skip && g.pos === rnd(pos))) { toast('Not done: a guide is already at ' + fmt(pos) + ' ' + D.unit + '.'); return false; }
   if (skip === undefined && D.guides[axis].length >= GUIDES_MAX) { toast('Not done: maximum ' + GUIDES_MAX + ' guides on ' + axis + '.'); return false; }
   return true;
 }
@@ -3514,9 +3659,9 @@ function startPan(ev) {
 
 function makeShape(type, x0, y0, x1, y1) {
   const base = { id: newId(type), type, ...defaultsFor(type), opacity: 1 };
-  if (type === 'line') return { ...base, x1: x0, y1: y0, x2: x1, y2: y1 };
+  if (type === 'line') return { ...base, x1: rnd(x0), y1: rnd(y0), x2: rnd(x1), y2: rnd(y1) };
   if (type === 'polygon') base.n = DEFAULT_SIDES;
-  return { ...base, x: Math.min(x0, x1), y: Math.min(y0, y1), w: rnd(Math.abs(x1 - x0)), h: rnd(Math.abs(y1 - y0)) };
+  return { ...base, x: rnd(Math.min(x0, x1)), y: rnd(Math.min(y0, y1)), w: rnd(Math.abs(x1 - x0)), h: rnd(Math.abs(y1 - y0)) };
 }
 
 // Ramer-Douglas-Peucker: keeps the points that are more than tol from the segment between kept points.
@@ -3579,6 +3724,13 @@ function cancelEditDrag() {
   try { art.releasePointerCapture(d.pointerId); } catch (e) { /* no capture */ }
   render(); releaseHeld();
 }
+// Esc during a draw drag: no new shape. The tool stays.
+function cancelDraw() {
+  const d = drag; drag = null;
+  snapLines = { x: [], y: [] };
+  try { art.releasePointerCapture(d.pointerId); } catch (e) { /* no capture */ }
+  renderOverlay(); releaseHeld();
+}
 function cancelPencil() {
   const d = drag; drag = null;
   if (d.line) d.line.remove();
@@ -3612,7 +3764,7 @@ function finishPencil(raw) {
     if (curveErr(raw, r.idx, closed) * spu() <= PENCIL_SMOOTH_ERR_PX) { pick = { ...r, closed, smooth }; break; }
     failed = r.idx;
   }
-  const { closed, smooth } = pick, pts = pick.idx.map(i => raw[i]);
+  const { closed, smooth } = pick, pts = pick.idx.map(i => [rnd(raw[i][0]), rnd(raw[i][1])]);
   if (pick.cut) toast('The stroke had too many points: it has fewer details now.');
   if (closed) pts.pop();
   if (pts.length < 2 || Math.max(bboxOf({ type: 'path', pts }).w, bboxOf({ type: 'path', pts }).h) * spu() < CLICK_SIZE_PX) { render(); return; }
@@ -3634,13 +3786,13 @@ function finishPath(closed) {
 // Status line text for rotate mode, so that the mode can be found (as CorelDRAW does).
 function setModeStatus() { setStatus(rotMode ? 'Rotate: drag a round handle; drag ⊕ to move the center. Click the selection again: resize.' : 'Resize: click the selection again to rotate.'); }
 function setTool(t) {
+  if (t !== 'select' && readOnly) { toast(READ_ONLY_MSG); return; }   // a read-only page draws nothing
   if (t !== 'select' && cmMode) setCommentMode(false);   // a draw tool ends comment mode
   if (t !== 'select' && rotMode) { rotMode = false; setModeStatus(); }
   if (draft && t !== 'path') { draft = null; hover = null; }
   tool = t;
   for (const b of document.querySelectorAll('#tools .pick')) b.setAttribute('aria-pressed', String(b.dataset.tool === t));
-  $('#tool-hint').textContent = TOOLS.find(x => x.id === t).hint;
-  render();
+  render();   // render sets the tool hint
 }
 
 // ================================================================ zoom
@@ -3693,10 +3845,10 @@ function renderGuidesPane() {
     pane.append(h('div', { class: 'g-add' }, add, h('button', { type: 'button', class: 'btn sm', disabled: readOnly, onclick: doAdd }, 'Add')));
     if (!D.guides[axis].length) pane.append(h('div', { class: 'empty-state' }, h('b', { text: 'No ' + word + ' guides yet.' }), h('span', { class: 'hint', text: 'Add one above, or drag from the ' + (axis === 'x' ? 'left' : 'top') + ' ruler.' })));
     D.guides[axis].forEach((g, i) => {
-      const pos = h('input', { type: 'number', step: 'any', value: String(g.pos), min: String(-C), max: String(C), 'aria-label': word + ' guide ' + (i + 1) + ' position', disabled: readOnly });
+      const pos = h('input', { type: 'number', step: 'any', value: String(fmt(g.pos)), min: String(-C), max: String(C), 'aria-label': word + ' guide ' + (i + 1) + ' position', disabled: readOnly });
       pos.addEventListener('change', () => {
         const v = Number(pos.value);
-        if (pos.value !== '' && guideOk(axis, v, i)) change(() => { D.guides[axis][i].pos = rnd(v); }); else pos.value = String(g.pos);
+        if (pos.value !== '' && guideOk(axis, v, i)) change(() => { D.guides[axis][i].pos = rnd(v); }); else pos.value = String(fmt(g.pos));
       });
       // Arrow keys move the guide by one nudge step (Shift: a large step), as in Mini UI Designer.
       pos.addEventListener('keydown', ev => {
@@ -3705,7 +3857,7 @@ function renderGuidesPane() {
         const v = rnd(g.pos + (ev.key === 'ArrowUp' ? 1 : -1) * fromPx(ev.shiftKey ? NUDGE_BIG_PX : NUDGE_PX));
         if (guideOk(axis, v, i)) change(() => { D.guides[axis][i].pos = v; });
       });
-      const color = h('select', { class: 'sw-dot', 'aria-label': word + ' guide ' + (i + 1) + ' color', disabled: readOnly }, ...Object.keys(GUIDE_COLORS).map(c => h('option', { value: c, selected: c === g.color }, c)));
+      const color = h('select', { class: 'sw-dot', 'aria-label': word + ' guide ' + (i + 1) + ' color', disabled: readOnly }, ...Object.keys(GUIDE_COLORS).map(c => h('option', { value: c, selected: c === g.color }, c[0].toUpperCase() + c.slice(1))));
       color.style.setProperty('--gc', GUIDE_COLORS[g.color]);
       color.addEventListener('change', () => change(() => { D.guides[axis][i].color = color.value; }));
       const del = h('button', { type: 'button', class: 'btn sm danger icon-btn', 'aria-label': 'Delete ' + word + ' guide ' + (i + 1), title: 'Delete', disabled: readOnly,
@@ -3719,26 +3871,49 @@ function renderGuidesPane() {
   }
 }
 
+// A number field. The field shows the value with fmt (opts.dec decimals at most; default: the decimals of the drawing
+// unit); the data keeps its full value, and only a new value of the user changes it. opts.unit: the unit word of the
+// range message (default: the drawing unit for a length field, none for a field with opts.dec). A bad value shows the range below the field (Enter). On blur, a bad value goes back to the old value, and
+// a toast shows the range. Esc puts the old value back and leaves the field (as in Mini UI Designer).
 function numField(label, value, onSet, opts = {}) {
-  const inp = h('input', { type: 'number', value: String(value), step: opts.step || 'any', min: opts.min, max: opts.max, 'aria-label': label, disabled: readOnly });
+  const dec = opts.dec ?? DEC_MAX[D.unit], old = String(fmt(value, dec)), unit = opts.unit ?? (opts.dec === undefined ? D.unit : '');
+  const inp = h('input', { type: 'number', value: old, step: opts.step || 'any', min: opts.min, max: opts.max, 'aria-label': label, disabled: readOnly || !!opts.off });
+  const range = () => (opts.int ? 'Use a whole number ' : 'Use a number ') + (opts.min !== undefined && opts.max !== undefined ? rangeText(opts.min, opts.max, dec, unit)
+    : opts.above !== undefined ? 'more than ' + fmt(opts.above, dec, -1) + (unit ? ' ' + unit : '') : '') + '.';
+  const msg = h('span', { class: 'fld-err', role: 'alert', hidden: true });
+  const okVal = v => inp.value !== '' && Number.isFinite(v) && (!opts.int || Number.isInteger(v)) && (opts.min === undefined || v >= opts.min) && (opts.max === undefined || v <= opts.max) && (opts.above === undefined || v > opts.above);
+  const revert = () => { inp.value = old; inp.removeAttribute('aria-invalid'); msg.hidden = true; };
   inp.addEventListener('change', () => {
-    const v = Number(inp.value);
-    const ok = inp.value !== '' && Number.isFinite(v) && (!opts.int || Number.isInteger(v)) && (opts.min === undefined || v >= opts.min) && (opts.max === undefined || v <= opts.max) && (opts.above === undefined || v > opts.above);
+    const v = Number(inp.value), ok = okVal(v);
     inp.setAttribute('aria-invalid', String(!ok));
+    msg.hidden = ok; msg.textContent = ok ? '' : range();
     if (ok) onSet(rnd(v));
+  });
+  inp.addEventListener('blur', () => { if (inp.getAttribute('aria-invalid') === 'true' && inp.isConnected) { revert(); toast('Not done: ' + label + '. ' + range()); } });
+  inp.addEventListener('keydown', ev => {
+    if (ev.key !== 'Escape') return;
+    ev.preventDefault(); ev.stopPropagation();
+    revert();   // the old value: no change event, nothing changes
+    leaveField(inp);
   });
   // A word joiner after a dash: a range such as (0–1) does not break over two lines. opts.text: a shorter visible label (the
   // accessible name stays label: it is unique in the panel, and the focus comes back to it after a render).
-  return h('label', { class: 'fld' }, (opts.text || label).replace(/–/g, '–\u2060'), inp);
+  return h('label', { class: 'fld' }, (opts.text || label).replace(/–/g, '–⁠'), inp, msg);
+}
+// The focus leaves a panel field and goes to the panel: the keyboard user keeps the place (as in Mini UI Designer).
+function leaveField(t) {
+  const home = t.closest('.panel-body');
+  t.blur();
+  if (home) { home.tabIndex = -1; home.focus({ preventScroll: true }); }
 }
 // allowNone: undefined for "none", 'null' for null (the background), 'no' for a color that cannot be none (stops,
 // effects); such a color gets an alpha field in % (the color picker has no alpha). text: a shorter visible label, as in
 // numField; '' shows no label (the Paint control above has it).
 function colorField(label, value, onSet, allowNone, text) {
   const isNone = value === 'none' || value === null;
-  const hex6 = v => /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(v) ? v.slice(0, 7) : (/^#[0-9a-fA-F]{3}$/.test(v) ? '#' + [...v.slice(1)].map(c => c + c).join('') : '#000000');
+  const hex6 = v => /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(v) ? v.slice(0, HEX_ALPHA_LEN - 2) : (/^#[0-9a-fA-F]{3}$/.test(v) ? '#' + [...v.slice(1)].map(c => c + c).join('') : '#000000');
   // The color picker has no alpha. A new color from the picker keeps the alpha (#rrggbbaa) of the current color.
-  const alpha = !isNone && /^#[0-9a-fA-F]{8}$/.test(value) ? value.slice(7) : '';
+  const alpha = !isNone && /^#[0-9a-fA-F]{8}$/.test(value) ? value.slice(HEX_ALPHA_LEN - 2) : '';
   const pick = h('input', { type: 'color', value: hex6(isNone ? '#000000' : value), 'aria-label': label + ' color', disabled: readOnly || isNone });
   const txt = h('input', { type: 'text', value: isNone ? '' : value, placeholder: 'none', 'aria-label': label + ' hex', disabled: readOnly || isNone, spellcheck: 'false' });
   const none = h('input', { type: 'checkbox', checked: isNone, disabled: readOnly, 'aria-label': label + ': none' });
@@ -3748,15 +3923,14 @@ function colorField(label, value, onSet, allowNone, text) {
   none.addEventListener('change', () => onSet(none.checked ? (allowNone === 'null' ? null : 'none') : (allowNone === 'null' ? '#ffffff' : INK)));
   let extra = allowNone === 'no' ? null : h('label', {}, none, 'none');
   if (allowNone === 'no') {
-    const ALPHA_MAX = 255, PCT = 100;   // alpha byte and percent
-    const al = h('input', { type: 'number', class: 'alpha', min: 0, max: PCT, step: 1, value: String(Math.round((alpha ? parseInt(alpha, 16) : ALPHA_MAX) / ALPHA_MAX * PCT)),
-      'aria-label': label + ' alpha (%)', title: 'Alpha (opacity of this color), 0 to 100 %', disabled: readOnly });
+    const al = h('input', { type: 'number', class: 'alpha', min: 0, max: PCT, step: 1, value: String(Math.round((alpha ? parseInt(alpha, HEX) : ALPHA_MAX) / ALPHA_MAX * PCT)),
+      'aria-label': label + ' alpha (%)', title: 'Alpha: the opacity of this color, 0 to 100%', disabled: readOnly });
     al.addEventListener('change', () => {
       const v = Number(al.value), ok = al.value !== '' && Number.isInteger(v) && v >= 0 && v <= PCT;
       al.setAttribute('aria-invalid', String(!ok));
-      if (ok) onSet(hex6(value) + (v === PCT ? '' : Math.round(v / PCT * ALPHA_MAX).toString(16).padStart(2, '0')));
+      if (ok) onSet(hex6(value) + (v === PCT ? '' : Math.round(v / PCT * ALPHA_MAX).toString(HEX).padStart(2, '0')));
     });
-    extra = h('label', { class: 'alpha-l' }, al, '%');
+    extra = h('label', { class: 'alpha-l' }, 'Alpha', al, '%');   // a visible label: "%" alone does not tell what the field is
   }
   return h('div', { class: 'fld' }, text === '' ? null : text || label, h('div', { class: 'clr' }, pick, txt, extra));
 }
@@ -3779,10 +3953,17 @@ function selField(label, value, keys, onSet, labels) {
   return h('label', { class: 'fld' }, label, s);
 }
 
+// The grid step (CSS px) of a drawing in unit u: a round step in u (2 mm, 0.2 cm, 0.1 in).
+const gridPxFor = u => rnd(fromPx(DEFAULT_GRID_PX, u) * UNITS[u]);
+// A unit change rounds a value to 12 significant digits when this changes it by float noise only (the factor has float
+// noise: 25.4 × 0.1 is 2.5399999999999996): then the data has no noise. Else it keeps SIG_DIGITS, so that a round trip
+// (px, m, px) gives the value back.
+const CONVERT_DIGITS = 12, NOISE_REL = 1e-13;
+const convertVal = v => { if (v === 0) return 0; const a = +v.toPrecision(CONVERT_DIGITS); return Math.abs(a - v) <= NOISE_REL * Math.abs(v) ? a : rnd(v); };
 // Converts all lengths of the drawing to unit u. The real size stays.
 function setUnit(u) {
   if (u === D.unit) return;
-  const f = UNITS[D.unit] / UNITS[u], cv = v => rnd(v * f);
+  const f = UNITS[D.unit] / UNITS[u], cv = v => convertVal(v * f);
   D.w = clamp(cv(D.w), lim(SIZE_MIN_PX, u), lim(SIZE_MAX_PX, u)); D.h = clamp(cv(D.h), lim(SIZE_MIN_PX, u), lim(SIZE_MAX_PX, u));
   walkItems(it => {   // also the items in groups; a group has no lengths
     for (const k of ['x', 'y', 'w', 'h', 'rx', 'x1', 'y1', 'x2', 'y2', 'size', 'sw']) if (typeof it[k] === 'number') it[k] = cv(it[k]);
@@ -3791,7 +3972,7 @@ function setUnit(u) {
     if (it.fx) for (const e of Object.values(it.fx)) for (const k of ['dx', 'dy', 'blur']) if (typeof e[k] === 'number') e[k] = cv(e[k]);   // effect lengths (M10)
   });
   for (const axis of ['x', 'y']) D.guides[axis] = D.guides[axis].map(g => ({ ...g, pos: cv(g.pos) }));
-  V.grid_px = rnd(fromPx(DEFAULT_GRID_PX, u) * UNITS[u]);   // a unit change sets a round grid step in the new unit
+  V.grid_px = gridPxFor(u);   // a unit change sets a round grid step in the new unit
   D.unit = u;
 }
 // The drawing keeps its unit; a px drawing takes the unit of the paper. The orientation stays.
@@ -3845,9 +4026,9 @@ function renderInspect() {
       h('div', { class: 'grp', text: 'Size' }),
       h('div', { class: 'fgrid' },
         selField('Unit', D.unit, Object.keys(UNITS), u => change(() => setUnit(u))),
-        selField('Paper', paperOf(), ['custom', ...Object.keys(PAPERS)], k => { if (k !== 'custom') change(() => setPaper(k)); }),
+        selField('Paper', paperOf(), ['custom', ...Object.keys(PAPERS)], k => { if (k !== 'custom') change(() => setPaper(k)); }, { custom: 'Custom', ...Object.fromEntries(Object.keys(PAPERS).map(k => [k, k])) }),
         selField('Ratio (long:short)', D.ratio, Object.keys(RATIOS), k => change(() => { const l = isLand(); D.ratio = k; fitRatio('w', l); }), RATIO_LABELS),
-        h('div', { class: 'fld' }, 'Orientation', h('button', { type: 'button', class: 'btn sm', disabled: readOnly, title: 'Swap width and height',
+        h('div', { class: 'fld' }, 'Orientation', h('button', { type: 'button', class: 'btn sm', disabled: readOnly, title: (isLand() ? 'Landscape. Click: portrait' : 'Portrait. Click: landscape') + ' (swaps the width and the height).',
           onclick: () => change(() => { [D.w, D.h] = [D.h, D.w]; }) }, isLand() ? 'Landscape ⇄' : 'Portrait ⇄')),
         numField('Width (' + D.unit + ')', D.w, v => change(() => { const l = isLand(); D.w = v; fitRatio('w', l); }), { min: rnd(lim(SIZE_MIN_PX)), max: rnd(lim(SIZE_MAX_PX)) }),
         numField('Height (' + D.unit + ')', D.h, v => change(() => { const l = isLand(); D.h = v; fitRatio('h', l); }), { min: rnd(lim(SIZE_MIN_PX)), max: rnd(lim(SIZE_MAX_PX)) })),
@@ -3857,25 +4038,27 @@ function renderInspect() {
     if (!D.items.length && !readOnly) {
       pane.append(h('div', { class: 'grp', text: 'Start' }),
         h('p', { class: 'hint', text: 'Draw with the tools on the right, ask Claude for a first draft, or load the sample.' }),
-        h('button', { type: 'button', class: 'btn primary', onclick: () => change(() => { D = cleanDrawing(sampleDrawing()).drawing; sel = []; }) }, 'Load sample drawing'));
+        // The sample is in mm: the grid step is a round mm step (as after a unit change), and the view fits the poster.
+        h('button', { type: 'button', class: 'btn primary', onclick: () => { change(() => { D = cleanDrawing(sampleDrawing()).drawing; sel = []; V.grid_px = gridPxFor(D.unit); }); zoomFit(); } }, 'Load sample drawing'));
     }
     return;
   }
   if (items.length > 1) {
     const gb = geometryBlock(items);
-    gb.append(h('div', { class: 'fgrid' }, rotateByField()));
+    gb.append(h('div', { class: 'fgrid one' }, rotateByField()), rotateByHint());
+    // Align comes directly after the geometry: both place the items.
     pane.append(h('div', { class: 'insp-name', text: items.length + ' items' }), gb,
+      h('div', { class: 'grp', text: 'Align' }), alignActs(),
       h('div', { class: 'grp', text: 'Combine' }), combineActs(items),
-      h('div', { class: 'grp', text: 'Actions' }), arrangeActs(),
-      h('div', { class: 'grp', text: 'Align' }), alignActs());
+      h('div', { class: 'grp', text: 'Actions' }), arrangeActs());
     return;
   }
-  const it = items[0], id = it.id;
-  if (it.type === 'group') { groupInspect(pane, it); return; }
-  pane.append(h('div', { class: 'insp-name', text: it.name || it.id }), h('p', { class: 'hint', text: it.type + ' · id ' + it.id + (effLocked(it) ? ' · locked' : '') }));
+  const it = items[0], id = it.id, locked = effLocked(it);
+  if (it.type === 'group') { groupInspect(pane, it); lockPane(pane, it); return; }
+  pane.append(h('div', { class: 'insp-name', text: it.name || it.id }), h('p', { class: 'hint', text: it.type + ' · id ' + it.id + (locked ? ' · locked' : '') }));
   const nameIn = h('input', { type: 'text', value: it.name || '', maxlength: String(NAME_MAX_CHARS), placeholder: it.id, disabled: readOnly });
   nameIn.addEventListener('change', () => change(() => { const x = byId(id); if (nameIn.value) x.name = nameIn.value; else delete x.name; }));
-  pane.append(h('div', { class: 'fgrid one' }, h('label', { class: 'fld' }, 'Name', nameIn)));
+  pane.append(h('div', { class: 'fgrid one' }, h('label', { class: 'fld' }, 'Name', nameIn)), flagFields(it));
 
   pane.append(geometryBlock([it]));
   const g = h('div', { class: 'fgrid' });
@@ -3887,52 +4070,56 @@ function renderInspect() {
     g.append(fr);
     fr.title = 'The radius of the corners of the shape (' + D.unit + '). The outline follows it in each outline position.';
   }
-  if (it.type !== 'line' && it.type !== 'path') {   // lines and paths keep their turn in the points
-    const fr = numField('Rotation (°)', uiDeg(it.rot || 0), v => change(() => { const x = byId(id), a = normDeg(-v); if (a) x.rot = a; else delete x.rot; }), { min: -FULL_TURN_DEG, max: FULL_TURN_DEG });
+  const turnBy = it.type === 'line' || it.type === 'path';   // lines and paths store no angle: they turn by a value
+  if (!turnBy) {
+    const fr = numField('Rotation (°)', uiDeg(it.rot || 0), v => change(() => { const x = byId(id), a = normDeg(-v); if (a) x.rot = a; else delete x.rot; }), { min: -FULL_TURN_DEG, max: FULL_TURN_DEG, dec: ANGLE_DEC, unit: '°' });
     fr.title = 'Counter-clockwise, around the ' + (it.type === 'text' ? 'anchor point' : 'center of the box') + '.';
     g.append(fr);
-  } else g.append(rotateByField());   // lines and paths store no angle: they turn by a value
-  if (it.type === 'polygon') g.append(numField('Sides', it.n, v => setProp(id, 'n', v), { min: SIDES_MIN, max: SIDES_MAX, step: '1', int: true }));
-  if (it.type === 'line') { nf('x1', 'X1'); nf('y1', 'Y1'); nf('x2', 'X2'); nf('y2', 'Y2'); }
-  if (it.type === 'text') { nf('x', 'Anchor X'); nf('y', 'Base line Y'); }
+  } else if (it.type === 'path') g.append(rotateByField());
+  if (it.type === 'polygon') g.append(numField('Sides', it.n, v => setProp(id, 'n', v), { min: SIDES_MIN, max: SIDES_MAX, step: '1', int: true, dec: 0 }));
+  if (it.type === 'text') { nf('x', 'Anchor X'); nf('y', 'Baseline Y'); }
+  // A line: Rotate by on its own row, then one row for each end point.
+  if (it.type === 'line') { pane.append(h('div', { class: 'fgrid one' }, rotateByField()), rotateByHint()); nf('x1', 'X1'); nf('y1', 'Y1'); nf('x2', 'X2'); nf('y2', 'Y2'); }
+  if (g.childElementCount) pane.append(g);
+  if (it.type === 'path') pane.append(rotateByHint());
   if (it.type === 'path') {
-    // A path with rings (holes, more parts) must stay closed.
+    // The point count and the check boxes are on their own row below the geometry. A path with rings (holes, more parts) must stay closed.
     const cl = h('input', { type: 'checkbox', checked: it.closed, disabled: readOnly || !!it.rings, title: it.rings ? 'A path with rings (holes or more parts) stays closed.' : null });
     cl.addEventListener('change', () => setProp(id, 'closed', cl.checked));
     const sm = h('input', { type: 'checkbox', checked: !!it.smooth, disabled: readOnly });
     sm.addEventListener('change', () => setOpt(id, 'smooth', sm.checked, false));
     const np = it.pts.length + (it.rings || []).reduce((n, r) => n + r.length, 0);
-    g.append(h('div', { class: 'fld' }, np + ' points' + (it.rings ? ', ' + (it.rings.length + 1) + ' rings' : ''), h('span', { class: 'clr' }, h('label', {}, cl, 'Closed'),
-      h('label', { title: 'A smooth curve through the points. A smooth path ignores the corner radius.' }, sm, 'Smooth'))));
+    pane.append(h('div', { class: 'path-row' }, h('span', { class: 'hint', text: np + ' points' + (it.rings ? ', ' + (it.rings.length + 1) + ' rings' : '') }),
+      h('span', { class: 'clr' }, h('label', {}, cl, 'Closed'), h('label', { title: 'A smooth curve through the points. A smooth path ignores the corner radius.' }, sm, 'Smooth'))));
   }
-  pane.append(g);
 
   if (it.type === 'text') {
     pane.append(h('div', { class: 'grp', text: 'Text' }));
     const ta = h('textarea', { rows: '3', maxlength: String(TEXT_MAX_CHARS), disabled: readOnly });
     ta.value = it.text;
     ta.addEventListener('change', () => { if (ta.value) setProp(id, 'text', ta.value); else ta.value = byId(id).text; });
-    const sel3 = (k, label, opts) => {
-      const s = h('select', { 'aria-label': label, disabled: readOnly }, ...opts.map(o => h('option', { value: o, selected: it[k] === o }, o)));
-      s.addEventListener('change', () => setProp(id, k, s.value));
-      return h('label', { class: 'fld' }, label, s);
-    };
     pane.append(h('div', { class: 'fgrid one' }, h('label', { class: 'fld' }, 'Content', ta)),
       h('div', { class: 'fgrid' },
-        numField('Size (' + D.unit + ')', it.size, v => setProp(id, 'size', v), { min: rnd(lim(FONT_MIN_PX)), max: rnd(lim(FONT_MAX_PX)) }),
-        sel3('font', 'Font', Object.keys(FONTS)), sel3('weight', 'Weight', ['normal', 'bold']), sel3('anchor', 'Anchor', ['start', 'middle', 'end'])));
+        numField('Size (' + D.unit + ')', it.size, v => setProp(id, 'size', v), { min: lim(FONT_MIN_PX), max: lim(FONT_MAX_PX) }),
+        selField('Font', it.font, Object.keys(FONTS), v => setProp(id, 'font', v), FONT_LABELS),
+        selField('Weight', it.weight, ['normal', 'bold'], v => setProp(id, 'weight', v), WEIGHT_LABELS),
+        selField('Align', it.anchor, ['start', 'middle', 'end'], v => setProp(id, 'anchor', v), ANCHOR_LABELS)));
   }
 
   // Paint first, then the effects, then the longer outline fields (U10: the effects are not at the end of a long panel).
+  // A line has no area: it has no fill controls.
+  const line = it.type === 'line';
   pane.append(h('div', { class: 'grp', text: 'Appearance' }),
-    h('div', { class: 'fgrid one' }, ...paintFields(it, 'fill', 'Fill'), ...paintFields(it, 'stroke', 'Stroke')));
+    h('div', { class: 'fgrid one' }, ...(line ? [] : paintFields(it, 'fill', 'Fill')), ...paintFields(it, 'stroke', 'Stroke')));
   pane.append(...fxFields(it));
+  // Opacities in percent (the data keeps 0 to 1).
+  const pct = (label, v, onSet) => numField(label, v * PCT, x => onSet(rnd(x / PCT)), { min: 0, max: PCT, step: '5', dec: PCT_DEC, unit: '%' });
   pane.append(h('div', { class: 'grp', text: 'Opacity and outline' }),
     h('div', { class: 'fgrid ends' },
-      numField('Stroke width (' + D.unit + ')', it.sw, v => setProp(id, 'sw', v), { min: 0, max: rnd(lim(STROKE_MAX_PX)) }),
-      numField('Opacity (0–1)', it.opacity, v => setProp(id, 'opacity', v), { min: 0, max: 1, step: '0.05' }),
-      numField('Fill opacity (0–1)', it.fill_op ?? 1, v => setOpt(id, 'fill_op', v, 1), { min: 0, max: 1, step: '0.05' }),
-      numField('Stroke opacity (0–1)', it.stroke_op ?? 1, v => setOpt(id, 'stroke_op', v, 1), { min: 0, max: 1, step: '0.05' })));
+      numField('Stroke width (' + D.unit + ')', it.sw, v => setProp(id, 'sw', v), { min: 0, max: lim(STROKE_MAX_PX) }),
+      pct('Opacity (%)', it.opacity, v => setProp(id, 'opacity', v)),
+      line ? null : pct('Fill opacity (%)', it.fill_op ?? 1, v => setOpt(id, 'fill_op', v, 1)),
+      pct('Stroke opacity (%)', it.stroke_op ?? 1, v => setOpt(id, 'stroke_op', v, 1))));
   const og = h('div', { class: 'fgrid one' });
   if (isClosed(it)) og.append(segField('Outline position', it.align || 'center', [
     ['center', 'Center', 'On the edge: half inside, half outside'], ['inside', 'Inside', 'Inside the edge: the shape keeps its size'],
@@ -3946,6 +4133,26 @@ function renderInspect() {
   if (inNote && corners) pane.append(h('p', { class: 'hint', text: 'Corners:' + inNote }));
   if (corners && it.type !== 'text') pane.append(h('p', { class: 'hint', text: 'Round/Spiked: the joins of the outline (they show at corner radius 0). Corner radius: the shape. With the outline inside, a round join cannot round the outer corner: use the corner radius.' }));
   pane.append(h('div', { class: 'grp', text: 'Actions' }), arrangeActs());
+  lockPane(pane, it);
+}
+// Hidden and Locked check boxes (the Hide and Lock buttons of Layers). They stay on for a locked item: they are the
+// way to unlock it. A group around the item can hide or lock it: a hint tells it.
+function flagFields(it) {
+  const box = (k, text) => {
+    const cb = h('input', { type: 'checkbox', checked: !!it[k], disabled: readOnly, 'aria-label': text });
+    cb.addEventListener('change', () => setFlag(it.id, k));
+    return h('label', {}, cb, text);
+  };
+  const p = parentOf(it.id), byGroup = p && (effHidden(p) || effLocked(p)) ? 'The group around it is ' + [effHidden(p) && 'hidden', effLocked(p) && 'locked'].filter(Boolean).join(' and ') + '.' : '';
+  return h('div', { class: 'flags', 'data-keep': '' }, h('span', { class: 'clr' }, box('hidden', 'Hidden'), box('locked', 'Locked')), byGroup ? h('span', { class: 'hint', text: byGroup }) : null);
+}
+// A locked item (or an item in a locked group) does not change (lockWhy): all controls of the Inspector are off, except
+// the Hidden and Locked check boxes and the reference point (a view setting).
+function lockPane(pane, it) {
+  if (!effLocked(it) || readOnly) return;
+  for (const e of pane.querySelectorAll('input, select, textarea, button')) if (!e.closest('[data-keep], .refpt')) e.disabled = true;
+  const name = pane.querySelector('.insp-name');
+  if (name) name.after(h('p', { class: 'hint warn', 'data-locked': '', text: lockWhy([it]) }));
 }
 
 // The paint of the fill or the outline (M10): a Paint control (Color, Linear, Radial) with the visible label "Fill" or
@@ -3959,9 +4166,9 @@ function paintFields(it, k, label) {
 // The parts [r, g, b, a] (0 to 255) of a hex color, and back. The alpha of a color without alpha is 255.
 function rgba(c) {
   const x = c.length === 4 ? [...c.slice(1)].map(d => d + d).join('') : c.slice(1);
-  return [0, 2, 4, 6].map(i => i < x.length ? parseInt(x.slice(i, i + 2), 16) : 255);
+  return [0, 2, 4, 6].map(i => i < x.length ? parseInt(x.slice(i, i + 2), HEX) : ALPHA_MAX);   // the 2-digit parts
 }
-const hexOf = q => '#' + q.slice(0, q[3] === 255 ? 3 : 4).map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+const hexOf = q => '#' + q.slice(0, q[3] === ALPHA_MAX ? 3 : 4).map(v => Math.round(v).toString(HEX).padStart(2, '0')).join('');
 // The color of a gradient at position t: the stops with linear interpolation, as SVG draws them (sRGB, alpha too).
 function colorAt(stops, t) {
   if (t <= stops[0].at) return stops[0].color;
@@ -3989,9 +4196,9 @@ function setPaintKind(id, k, kind) {
 // A CSS image of a gradient as it shows on a box with the given aspect (the preview). The SVG angle counts from +x
 // clockwise; the CSS angle counts from the top clockwise, so it is 90° more.
 function cssGradient(g) {
-  const list = g.stops.map(st => st.color + ' ' + rnd(st.at * 100) + '%').join(', ');
+  const list = g.stops.map(st => st.color + ' ' + rnd(st.at * PCT) + '%').join(', ');
   return g.type === 'linear' ? 'linear-gradient(' + rnd(g.angle + HALF_TURN_DEG / 2) + 'deg, ' + list + ')'
-    : 'radial-gradient(' + rnd(g.r * 100) + '% ' + rnd(g.r * 100) + '% at ' + rnd(g.cx * 100) + '% ' + rnd(g.cy * 100) + '%, ' + list + ')';
+    : 'radial-gradient(' + rnd(g.r * PCT) + '% ' + rnd(g.r * PCT) + '% at ' + rnd(g.cx * PCT) + '% ' + rnd(g.cy * PCT) + '%, ' + list + ')';
 }
 // The gradient editor: a preview (the gradient on a square, with the angle or the center) and the stop bar, the angle
 // (linear) or the center and radius (radial), and the list of the color stops. Each stop: color, alpha, position (0 to 1)
@@ -4008,18 +4215,18 @@ function gradientFields(it, k, label) {
   const prev = h('div', { class: 'grad-prev checker', 'aria-hidden': 'true' }, h('div', {}));
   prev.firstChild.style.backgroundImage = cssGradient(g);
   const bar = h('div', { class: 'grad-bar checker', 'aria-hidden': 'true' }, h('div', {}));
-  bar.firstChild.style.backgroundImage = 'linear-gradient(to right, ' + g.stops.map(st => st.color + ' ' + rnd(st.at * 100) + '%').join(', ') + ')';
-  out.append(h('div', { class: 'grad-top' }, prev, h('div', { class: 'grad-side' }, bar, h('p', { class: 'hint', text: 'Stops: 0 left, 1 right.' }))));
+  bar.firstChild.style.backgroundImage = 'linear-gradient(to right, ' + g.stops.map(st => st.color + ' ' + rnd(st.at * PCT) + '%').join(', ') + ')';
+  out.append(h('div', { class: 'grad-top' }, prev, h('div', { class: 'grad-side' }, bar, h('p', { class: 'hint', text: g.type === 'linear' ? 'Stops: 0 left, 1 right.' : 'Stops: 0 center, 1 edge.' }))));
   const geo = h('div', { class: g.type === 'linear' ? 'fgrid one' : 'fgrid ends' });
   if (g.type === 'linear') {
-    const f = numField(label + ' angle (°)', uiDeg(g.angle), v => edit(q => { q.angle = normDeg(-v); }), { min: -FULL_TURN_DEG, max: FULL_TURN_DEG, text: 'Angle (°)' });
+    const f = numField(label + ' angle (°)', uiDeg(g.angle), v => edit(q => { q.angle = normDeg(-v); }), { min: -FULL_TURN_DEG, max: FULL_TURN_DEG, dec: ANGLE_DEC, unit: '°', text: 'Angle (°)' });
     f.title = 'Counter-clockwise, as the rotation. 0°: from left to right. The gradient turns with the item.';
     geo.append(f);
     out.append(geo, h('p', { class: 'hint ang', text: '0° → right, counter-clockwise.' }));
   } else {
-    geo.append(numField(label + ' center X (0–1)', g.cx, v => edit(q => { q.cx = v; }), { min: 0, max: 1, step: '0.05', text: 'Center X (0–1)' }),
-      numField(label + ' center Y (0–1)', g.cy, v => edit(q => { q.cy = v; }), { min: 0, max: 1, step: '0.05', text: 'Center Y (0–1)' }));
-    const f = numField(label + ' radius', g.r, v => edit(q => { q.r = v; }), { min: GRAD_R_MIN, max: GRAD_R_MAX, step: '0.05', text: 'Radius (box)' });
+    geo.append(numField(label + ' center X (0–1)', g.cx, v => edit(q => { q.cx = v; }), { min: 0, max: 1, step: '0.05', dec: FRAC_DEC, text: 'Center X (0–1)' }),
+      numField(label + ' center Y (0–1)', g.cy, v => edit(q => { q.cy = v; }), { min: 0, max: 1, step: '0.05', dec: FRAC_DEC, text: 'Center Y (0–1)' }));
+    const f = numField(label + ' radius', g.r, v => edit(q => { q.r = v; }), { min: GRAD_R_MIN, max: GRAD_R_MAX, step: '0.05', dec: FRAC_DEC, text: 'Radius (share of the box)' });
     f.title = 'In parts of the box: 0.5 reaches the edges of the box.';
     geo.append(f);
     out.append(geo);
@@ -4030,7 +4237,7 @@ function gradientFields(it, k, label) {
       let to = 0;
       edit(q => { const s0 = q.stops[i]; s0.at = v; q.stops.sort((a, b) => a.at - b.at); to = q.stops.indexOf(s0); });
       focus(label + ' stop ' + (to + 1) + ' position');   // the stop list is sorted: the focus follows the stop
-    }, { min: 0, max: 1, step: '0.05', text: 'At (0–1)' });
+    }, { min: 0, max: 1, step: '0.05', dec: FRAC_DEC, text: 'At (0–1)' });
     // After a delete, the focus goes to the Delete of the stop in the same place; at STOPS_MIN stops, Delete is off: then to Add stop.
     const del = h('button', { type: 'button', class: 'btn sm', 'aria-label': name + ': delete', title: n <= STOPS_MIN ? 'A gradient needs ' + STOPS_MIN + ' stops' : 'Delete this stop',
       disabled: readOnly || n <= STOPS_MIN, onclick: () => { edit(q => { q.stops.splice(i, 1); }); focus(label + ' stop ' + Math.min(i + 1, n - 1) + ': delete', label + ': add stop'); } }, '×');
@@ -4064,7 +4271,7 @@ function fxReachBox(it) {
 }
 // Effects (M10): Glow and Shadow, each with a toggle and its fields. Lengths are in the drawing unit.
 function fxFields(it) {
-  const id = it.id, fx = it.fx || {}, u = D.unit, B = rnd(lim(FX_BLUR_MAX_PX)), M = rnd(lim(FX_OFFSET_MAX_PX));
+  const id = it.id, fx = it.fx || {}, u = D.unit, B = lim(FX_BLUR_MAX_PX), M = lim(FX_OFFSET_MAX_PX);
   const toggle = (name, text, title, def) => {
     const cb = h('input', { type: 'checkbox', checked: !!fx[name], disabled: readOnly, 'aria-label': text });
     cb.addEventListener('change', () => change(() => {
@@ -4078,14 +4285,17 @@ function fxFields(it) {
   const out = [h('div', { class: 'grp', text: 'Effects' }),
     h('div', { class: 'clr fx-toggles' }, toggle('glow', 'Glow', 'A soft colored light around the item', defaultGlow), toggle('shadow', 'Shadow', 'A drop shadow below the item', defaultShadow))];
   // The color fields fill the width of the panel: the hex and alpha fields stay readable in a narrow panel.
+  // Each effect has its own hint below its fields.
   if (fx.glow) out.push(h('div', { class: 'fgrid one' }, colorField('Glow', fx.glow.color, set('glow', 'color'), 'no', 'Glow color')),
-    h('div', { class: 'fgrid ends' }, numField('Glow blur (' + u + ')', fx.glow.blur, set('glow', 'blur'), { min: 0, max: B })));
+    h('div', { class: 'fgrid ends' }, numField('Glow blur (' + u + ')', fx.glow.blur, set('glow', 'blur'), { min: 0, max: B })),
+    h('p', { class: 'hint', text: 'Glow blur: the standard deviation of the blur (at most ' + fmt(B, undefined, -1) + ' ' + u + '). The glow reaches about ' + FX_REACH + ' times as far.' }));
   if (fx.shadow) out.push(h('div', { class: 'fgrid one' }, colorField('Shadow', fx.shadow.color, set('shadow', 'color'), 'no', 'Shadow color')),
     h('div', { class: 'fgrid ends' },
       numField('Shadow X (' + u + ')', fx.shadow.dx, set('shadow', 'dx'), { min: -M, max: M }), numField('Shadow Y (' + u + ')', fx.shadow.dy, set('shadow', 'dy'), { min: -M, max: M }),
-      numField('Shadow blur (' + u + ')', fx.shadow.blur, set('shadow', 'blur'), { min: 0, max: B })));
+      numField('Shadow blur (' + u + ')', fx.shadow.blur, set('shadow', 'blur'), { min: 0, max: B })),
+    h('p', { class: 'hint', text: 'Shadow X and Y: the offset on the page axes; it stays when the item turns. Blur: as for the glow (at most ' + fmt(B, undefined, -1) + ' ' + u + ').' }));
   if (fx.glow || fx.shadow) {
-    out.push(h('p', { class: 'hint', text: 'Blur: the standard deviation of the blur; the effect reaches about ' + FX_REACH + ' times as far (at most ' + B + ' ' + u + '). The shadow offset stays on the page axes when the item turns. Some SVG programs do not show filters.' }));
+    out.push(h('p', { class: 'hint', text: 'Some SVG programs do not show glow and shadow (SVG filters).' }));
     const r = fxReachBox(it);
     if (r.x < 0 || r.y < 0 || r.x + r.w > D.w || r.y + r.h > D.h) out.push(h('p', { class: 'hint warn', 'data-fx-edge': '', text: 'The effect goes past the page edge: the export cuts it at the page.' }));
   }
@@ -4099,12 +4309,14 @@ function groupInspect(pane, it) {
     h('p', { class: 'hint', text: 'group · id ' + it.id + ' · ' + it.items.length + (it.items.length === 1 ? ' item' : ' items') + (n !== it.items.length ? ' (' + n + ' shapes and texts)' : '') + (effLocked(it) ? ' · locked' : '') }));
   const nameIn = h('input', { type: 'text', value: it.name || '', maxlength: String(NAME_MAX_CHARS), placeholder: it.id, disabled: readOnly });
   nameIn.addEventListener('change', () => change(() => { const x = byId(id); if (nameIn.value) x.name = nameIn.value; else delete x.name; }));
-  pane.append(h('div', { class: 'fgrid one' }, h('label', { class: 'fld' }, 'Name', nameIn)), geometryBlock([it]),
-    h('div', { class: 'fgrid' }, rotateByField()),
+  pane.append(h('div', { class: 'fgrid one' }, h('label', { class: 'fld' }, 'Name', nameIn)), flagFields(it), geometryBlock([it]),
+    h('div', { class: 'fgrid one' }, rotateByField()), rotateByHint(),
     h('p', { class: 'hint', text: 'A group has no fill or outline of its own: select an item in it to change its paint (the swatches color all items of the group). Double-click the group or press Enter to go into it; Esc goes back.' }),
     h('div', { class: 'grp', text: 'Actions' }), arrangeActs());
 }
 
+// A group heading with a unit: the heading is in capitals (CSS), the unit keeps its case ("GEOMETRY (mm)").
+const grpUnit = (text, unit) => h('div', { class: 'grp' }, text + ' ', h('span', { class: 'unit', text: '(' + unit + ')' }));
 // X, Y, W and H of the box of the items, at the reference point (3 x 3 choice). The values are in the drawing unit.
 // A new X or Y moves the items. A new W or H scales them; the reference point stays.
 function geometryBlock(items) {
@@ -4119,7 +4331,7 @@ function geometryBlock(items) {
     pick.append(h('button', { type: 'button', 'aria-label': 'Reference point ' + rn + ' ' + cn, title: rn + ' ' + cn,
       'aria-pressed': String(refPt.fx === fx && refPt.fy === fy), onclick: () => { refPt = { fx, fy }; renderPanel(); } }));
   }
-  wrap.append(h('div', { class: 'grp', text: 'Geometry (' + D.unit + ')' }), h('div', { class: 'geo-head' }, pick, h('span', { class: 'hint', text: 'Reference point of X and Y. W and H change around it.' })));
+  wrap.append(grpUnit('Geometry', D.unit), h('div', { class: 'geo-head' }, pick, h('span', { class: 'hint', text: 'Reference point of X and Y. W and H change around it.' })));
   if (!box) { wrap.append(h('p', { class: 'hint', text: 'Locked: unlock the item in Layers to change its geometry.' })); return wrap; }
   const C = rnd(lim(COORD_MAX_PX));
   const rx = box.x + box.w * refPt.fx, ry = box.y + box.h * refPt.fy;
@@ -4127,9 +4339,6 @@ function geometryBlock(items) {
   // Turned items in a multi-selection cannot scale on one axis without a skew: then W and H are off. (A group scales
   // its turned items along their own sides, see scaleItem.)
   const scalable = items.some(it => !textOnly(it) && !effLocked(it)) && (one || !free.some(it => it.rot));   // a group of text only: text keeps its size
-  // The box of a group comes from the boxes of its items (turned items too): its numbers have float noise. The fields
-  // show them rounded, as the stored numbers of other items.
-  const show = items.some(it => it.type === 'group') ? v => +rnd(v).toPrecision(GEO_SHOW_DIGITS) : rnd;
   const scale = (nw, nh) => change(() => {
     const nb = { x: rx - nw * refPt.fx, y: ry - nh * refPt.fy, w: nw, h: nh };
     for (const it of movable()) {
@@ -4145,13 +4354,13 @@ function geometryBlock(items) {
   });
   // A size of 0 would put all items on one line, and the field would then be off: so the minimum is above 0.
   const mn = rnd(lim(SIZE_MIN_PX));
-  const fw = numField('W', show(box.w), v => scale(v, box.h), { min: mn, max: C });
-  const fh = numField('H', show(box.h), v => scale(box.w, v), { min: mn, max: C });
+  const fw = numField('W', box.w, v => scale(v, box.h), { min: mn, max: C });
+  const fh = numField('H', box.h, v => scale(box.w, v), { min: mn, max: C });
   if (!scalable || box.w === 0) fw.querySelector('input').disabled = true;
   if (!scalable || box.h === 0) fh.querySelector('input').disabled = true;
   wrap.append(h('div', { class: 'fgrid' },
-    numField('X', show(rx), v => { change(() => { for (const it of movable()) moveItem(it, v - rx, 0); }); if (pivot) pivot = { x: rnd(pivot.x + v - rx), y: pivot.y }; }, { min: -C, max: C }),
-    numField('Y', show(ry), v => { change(() => { for (const it of movable()) moveItem(it, 0, v - ry); }); if (pivot) pivot = { x: pivot.x, y: rnd(pivot.y + v - ry) }; }, { min: -C, max: C }),
+    numField('X', rx, v => { change(() => { for (const it of movable()) moveItem(it, v - rx, 0); }); if (pivot) pivot = { x: rnd(pivot.x + v - rx), y: pivot.y }; }, { min: -C, max: C }),
+    numField('Y', ry, v => { change(() => { for (const it of movable()) moveItem(it, 0, v - ry); }); if (pivot) pivot = { x: pivot.x, y: rnd(pivot.y + v - ry) }; }, { min: -C, max: C }),
     fw, fh));
   return wrap;
 }
@@ -4159,10 +4368,11 @@ function geometryBlock(items) {
 // Actions in labeled groups; Delete stands apart below a line (as in Mini UI Designer).
 // Turns the selection by a value (counter-clockwise, as the UI counts) around the rotation center. The field then shows 0 again.
 function rotateByField() {
-  const f = numField('Rotate by (°)', 0, v => { if (v) rotateSel(-v); }, { min: -FULL_TURN_DEG, max: FULL_TURN_DEG });
-  f.title = 'Counter-clockwise, around the rotation center (the center of the selection, or ⊕ in rotate mode).';
+  const f = numField('Rotate by (°)', 0, v => { if (v) rotateSel(-v); }, { min: -FULL_TURN_DEG, max: FULL_TURN_DEG, dec: ANGLE_DEC, unit: '°' });
+  f.title = 'Turns by this angle, counter-clockwise, around the rotation center (the center of the selection, or ⊕ in rotate mode). The field goes back to 0.';
   return f;
 }
+const rotateByHint = () => h('p', { class: 'hint', text: 'Rotate by: turns by this angle; the field goes back to 0.' });
 // Turns the unlocked visible items by delta degrees (clockwise, as the data counts) around the rotation center.
 function rotateSel(delta) {
   const items = visibleSel().filter(it => !effLocked(it));
@@ -4172,7 +4382,9 @@ function rotateSel(delta) {
 }
 
 function arrangeActs() {
-  const b = (label, title, fn, danger) => h('button', { type: 'button', class: 'btn sm' + (danger ? ' danger' : ''), title, disabled: readOnly, onclick: fn }, label);
+  // The lock rule: a locked item has no stack order change, no duplicate and no delete (the button is off and tells why).
+  const why = readOnly ? READ_ONLY_MSG : lockWhy(selItems());
+  const b = (label, title, fn, danger) => h('button', { type: 'button', class: 'btn sm' + (danger ? ' danger' : ''), title: why || title, disabled: !!why, onclick: fn }, label);
   return h('div', {},
     h('div', { class: 'act-groups' },
       h('span', { text: 'Order' }), h('div', { class: 'acts' },
@@ -4194,12 +4406,23 @@ function groupActs() {
 }
 const enterWhy = g => effHidden(g) ? 'The group is hidden: show it in Layers first.' : effLocked(g) ? 'The group is locked: unlock it in Layers first.' : '';
 const lockedAround = it => { const p = parentOf(it.id); return !!p && effLocked(p); };   // the item is in a locked group
+// The lock rule (one rule for all edits): a locked item, or an item in a locked group, does not change. Its geometry,
+// paint, name and stack place stay, and it is not deleted, duplicated or grouped. It still moves, resizes and turns with
+// a selected group around it that is not locked (as in Figma). Hide, Lock and comments work on it. Returns the reason, or ''.
+function lockWhy(items) {
+  const l = items.find(it => effLocked(it));
+  if (!l) return '';
+  const name = '"' + (l.name || l.id) + '"';
+  return (l.locked ? name + ' is locked: unlock it' : name + ' is in a locked group: unlock the group') + ' (Layers, or Locked in Inspect) to change it.';
+}
+const READ_ONLY_MSG = 'Read-only: this page cannot change the drawing.';
 // The place of a new group: the list and the stack place of the frontmost selected item. Items from other lists
 // (selected in Layers) go into the group too.
 function groupWhy(items) {
   if (readOnly) return 'Read-only: this page cannot change the drawing.';
   if (!items.length) return 'Select one or more items.';
-  if (items.some(lockedAround)) return 'Items in a locked group do not change: unlock the group in Layers first.';
+  const lw = lockWhy(items);
+  if (lw) return lw;
   const front = items[items.length - 1], around = pathOf(front.id).length - 1;   // the groups around the new group
   if (around + 1 + Math.max(...items.map(groupDepth)) > GROUP_DEPTH_MAX) return 'A group can have at most ' + GROUP_DEPTH_MAX + ' levels of groups.';
   return '';
@@ -4251,12 +4474,14 @@ const whyBtn = (label, title, why, fn, act) => h('button', { type: 'button', cla
 function combineActs(items) {
   const why = combineWhy(items);
   return h('div', {}, h('div', { class: 'acts' }, ...Object.entries(COMBINE_OPS).map(([op, [label, title]]) => whyBtn(label, title, why, () => combine(op), op))),
-    why ? null : h('p', { class: 'hint', text: 'The result is one path. It takes the paint and the stack place of the backmost item (of the frontmost item for Front − back).' }));
+    // Off: the reason shows as a hint (a title alone does not show on touch screens and to many keyboard users).
+    h('p', { class: 'hint', 'data-combine-why': why ? '' : null, text: why ? 'Off: ' + why : 'The result is one path. It takes the paint and the stack place of the backmost item (of the frontmost item for Front − back).' }));
 }
 // Convex hull for all selections; Close path when the selection has an open path or a line.
 function shapeActs() {
   const items = selItems();
-  return h('div', { class: 'acts' }, whyBtn('Convex hull', 'A new closed path around all points of the selection. The items stay.', hullWhy(items), hullSel, 'hull'),
+  // A hull of lines only is a line or a thin shape: lines get no Convex hull button.
+  return h('div', { class: 'acts' }, items.every(it => it.type === 'line') ? null : whyBtn('Convex hull', 'A new closed path around all points of the selection. The items stay.', hullWhy(items), hullSel, 'hull'),
     items.some(it => it.type === 'line' || (it.type === 'path' && !it.closed)) ? whyBtn('Close path', 'Join the last point of each open path to its first point', closeWhy(items), closeSel, 'close') : null);
 }
 function alignActs() {
@@ -4266,6 +4491,8 @@ function alignActs() {
 
 // The stack order changes in the list of each selected item: an item stays in its group (M9).
 function restack(mode) {
+  const why = lockWhy(selItems());
+  if (why) { toast('Not done: ' + why); return; }
   change(() => {
     const ids = new Set(sel);
     const inList = list => {
@@ -4292,6 +4519,8 @@ function restackList(list, ids, mode) {
 // A copy goes in front of the items of its own list. A group is copied with all its items; all copies get new ids.
 function duplicate() {
   if (!sel.length) return;
+  const why = lockWhy(selItems());
+  if (why) { toast('Not done: ' + why); return; }
   change(() => {
     const used = allIds();
     const renew = n => { n.id = newId(n.type, used); if (n.type === 'group') n.items.forEach(renew); };
@@ -4305,6 +4534,8 @@ function duplicate() {
 }
 function removeSel() {
   if (!sel.length || readOnly) return;
+  const why = lockWhy(selItems());
+  if (why) { toast('Not done: ' + why); return; }
   const n = sel.length;
   change(() => { removeItems(new Set(sel)); sel = []; });   // a group goes with its items; a group without items goes too (change)
   toastUndo(n + (n === 1 ? ' item' : ' items') + ' deleted.');
@@ -4425,6 +4656,8 @@ function openGroupRow(id, open) {
 function renameRow(id) {
   const row = $('#pane-layers .layer[data-id="' + CSS.escape(id) + '"]'), it = byId(id);
   if (!row || !it || readOnly) return;
+  const why = lockWhy([it]);
+  if (why) { toast('Not done: ' + why); return; }
   const inp = h('input', { type: 'text', class: 'layer-rename', value: it.name || '', placeholder: it.id, maxlength: String(NAME_MAX_CHARS), 'aria-label': 'Name of ' + (it.name || it.id) });
   let done = false;
   const finish = ok => {
@@ -4444,8 +4677,8 @@ function renameRow(id) {
 
 // Drag a layer row to change the stack order (as in Mini UI Designer). A line shows the new place; on the middle part
 // of a group row, a frame shows that the rows go into the group (M9). When the row is selected, all selected items move,
-// in their order. Locked items move too: a lock stops changes on the canvas, not in the list (as in Mini UI Designer).
-// Nothing goes into a locked group, and the depth limit of groups holds.
+// in their order. A locked item does not move in the list (the lock rule, lockWhy): the drop tells why. Nothing goes into
+// a locked group, and the depth limit of groups holds.
 let layerDragEnd = false;   // true from the release of a row drag until its click event is gone
 function startLayerDrag(ev, id) {
   if (ev.button !== 0 || readOnly || drag) return;
@@ -4498,7 +4731,10 @@ function startLayerDrag(ev, id) {
     if (d.active || d.cancelled) { layerDragEnd = true; setTimeout(() => { layerDragEnd = false; }, 0); }
     if (d.cancelled) return;
     if (drag === d) drag = null;
-    if (d.active && d.target) moveLayers(layerDragIds(d.id), d.target);
+    if (d.active && d.target) {
+      const ids = layerDragIds(d.id), why = lockWhy(ids.map(byId).filter(Boolean));
+      if (why) toast('Not done: ' + why); else moveLayers(ids, d.target);
+    }
     releaseHeld();
   };
   const cancel = e => { if (e.pointerId === d.pointerId) stop(true); };
@@ -4529,17 +4765,27 @@ function moveLayers(ids, t) {
 function setFlag(id, k) { change(() => { const it = byId(id); if (it[k]) delete it[k]; else it[k] = true; }); }
 
 function renderProblems() {
+  // Items that cannot be read (KEEP): a banner tells it, because they do not show on the canvas or in Layers.
+  const n = keptRaw.length, bn = $('#data-banner');
+  bn.hidden = !n;
+  if (n) bn.replaceChildren(h('span', { text: n + (n === 1 ? ' item cannot be read. The page keeps it' : ' items cannot be read. The page keeps them') + ' unchanged in the data; ask Claude to fix ' + (n === 1 ? 'it.' : 'them.') }),
+    h('button', { type: 'button', class: 'btn sm', onclick: () => setTab('problems') }, 'Show problems'));
   const all = [...problems, ...cmProblems, ...cmAreaNotes()];
   const ul = $('#problems'); ul.replaceChildren(...all.map(p => h('li', { text: p })));
   $('#problems-empty').hidden = all.length > 0;
   $('#pb-count').textContent = all.length ? String(all.length) : '';
 }
 
+// The scroll place of each panel (one scroll box for all panels): a tab change keeps the place of each panel.
+const tabScroll = {};
 function setTab(t) {
+  const body = $('.panel-body');
+  tabScroll[tab] = body.scrollTop;
   tab = t;
   for (const b of document.querySelectorAll('.tabs [role=tab]')) { b.setAttribute('aria-selected', String(b.dataset.tab === t)); b.tabIndex = b.dataset.tab === t ? 0 : -1; }
   $('#panel-title').textContent = { inspect: 'Inspect', layers: 'Layers', guides: 'Guides', comments: 'Comments', problems: 'Problems' }[t];
   for (const n of ['inspect', 'layers', 'guides', 'comments', 'problems']) $('#pane-' + n).hidden = t !== n;
+  body.scrollTop = tabScroll[t] || 0;   // before the build: a build can scroll to a comment card (flashCm)
   renderPanel();
 }
 
@@ -4551,7 +4797,8 @@ const BAR_DEFAULT_NARROW_PX = { left: 300, right: 240 };   // windows below NARR
 const NARROW_WINDOW_PX = 1440;            // also in the CSS: @media (max-width: 1439px) for the toolbar
 const BAR_STORE_MAX_PX = 4000;            // a stored width above this is bad data
 const SECTIONS = ['draw', 'swatches'];    // the data-sec keys of the right bar
-const BAR_MIN_PX = 200;
+// The narrowest bars. Left: the Inspector fields, the segmented controls and the action buttons are not cut at 240 px.
+const BAR_MIN_PX = { left: 240, right: 200 };
 const BAR_MAX_FRACTION = 0.5;   // of the window width
 const BAR_KEY_STEP_PX = 16;     // arrow keys on a splitter
 const WORK_MIN_PX = 320;        // the canvas area keeps at least this width
@@ -4563,8 +4810,8 @@ function readLayout() {
   let v = null;
   try { v = JSON.parse(localStorage.getItem(LAYOUT_KEY) || 'null'); } catch (e) { v = null; }   // no storage or bad data: defaults
   if (!v || typeof v !== 'object' || Array.isArray(v)) v = {};
-  const ok = w => typeof w === 'number' && Number.isFinite(w) && w >= BAR_MIN_PX && w <= BAR_STORE_MAX_PX ? w : null;
-  return { left: ok(v.left), right: ok(v.right), closed: Array.isArray(v.closed) ? v.closed.filter(k => SECTIONS.includes(k)) : [] };
+  const ok = (w, side) => typeof w === 'number' && Number.isFinite(w) && w >= BAR_MIN_PX[side] && w <= BAR_STORE_MAX_PX ? w : null;
+  return { left: ok(v.left, 'left'), right: ok(v.right, 'right'), closed: Array.isArray(v.closed) ? v.closed.filter(k => SECTIONS.includes(k)) : [] };
 }
 function saveLayout(patch) {
   const d = { ...readLayout(), ...patch };
@@ -4575,15 +4822,15 @@ function barMax(side) {
   const otherW = Number($('#split-' + other).getAttribute('aria-valuenow')) || barDefault(other);
   const byWindow = Math.floor(window.innerWidth * BAR_MAX_FRACTION);
   const byWork = window.innerWidth - otherW - WORK_MIN_PX - 2 * SPLIT_PX;
-  return Math.max(BAR_MIN_PX, Math.min(byWindow, byWork));
+  return Math.max(BAR_MIN_PX[side], Math.min(byWindow, byWork));
 }
 function setBar(side, w_px, save) {
   barWanted[side] = w_px === null ? null : Math.round(w_px);
   const want = w_px === null ? barDefault(side) : w_px;
-  const w = Math.min(barMax(side), Math.max(BAR_MIN_PX, Math.round(want)));
+  const w = Math.min(barMax(side), Math.max(BAR_MIN_PX[side], Math.round(want)));
   $('.ed-main').style.setProperty('--' + side + '-w', w + 'px');
   const sp = $('#split-' + side);
-  sp.setAttribute('aria-valuemin', String(BAR_MIN_PX)); sp.setAttribute('aria-valuemax', String(barMax(side)));
+  sp.setAttribute('aria-valuemin', String(BAR_MIN_PX[side])); sp.setAttribute('aria-valuemax', String(barMax(side)));
   sp.setAttribute('aria-valuenow', String(w)); sp.setAttribute('aria-valuetext', w + ' px');
   if (save) saveLayout({ [side]: w_px === null ? null : w });
   if (art) drawRulers();   // the canvas width and the rulers depend on it
@@ -4658,15 +4905,17 @@ function editText(value, onOk) {
     [h('button', { type: 'button', class: 'btn', onclick: closeDlg }, 'Cancel'), h('button', { type: 'button', class: 'btn primary', onclick: ok }, 'OK')]);
   setTimeout(() => ta.focus(), 0);
 }
+const EXPORT_NAME = 'drawing.svg';   // the data model has no title of the drawing: one fixed file name
 function openExport() {
   const text = exportSvg(D);
   const ta = h('textarea', { id: 'exp-text', readonly: true, spellcheck: 'false', 'aria-label': 'SVG file' }); ta.value = text;
   const copy = () => { navigator.clipboard.writeText(text).then(() => toast('SVG copied.'), () => { ta.select(); toast('Copy blocked: press Ctrl+C.'); }); };
   const download = () => {
-    const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' })), download: 'drawing.svg' });
+    const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' })), download: EXPORT_NAME });
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), URL_REVOKE_MS);
+    toast('Download of ' + EXPORT_NAME + ' started. If nothing happens, use Copy.');   // as in Mini UI Designer: the user knows the name
   };
-  openDlg('Export SVG', h('div', {}, h('p', { class: 'meta', text: D.w + ' × ' + D.h + ' ' + D.unit + ' (SVG: ' + rnd(D.w * EXPORT_UNIT[D.unit][1]) + ' × ' + rnd(D.h * EXPORT_UNIT[D.unit][1]) + ' ' + (EXPORT_UNIT[D.unit][0] || 'px') + '), ' + countItems(true) + ' visible items. Hidden items are left out.' }), ta,
+  openDlg('Export SVG', h('div', {}, h('p', { class: 'meta', text: fmt(D.w) + ' × ' + fmt(D.h) + ' ' + D.unit + ' (SVG: ' + fmt(D.w * EXPORT_UNIT[D.unit][1], DEC_MAX[EXPORT_UNIT[D.unit][0] || 'px']) + ' × ' + fmt(D.h * EXPORT_UNIT[D.unit][1], DEC_MAX[EXPORT_UNIT[D.unit][0] || 'px']) + ' ' + (EXPORT_UNIT[D.unit][0] || 'px') + '), ' + countItems(true) + ' visible items. Hidden items are left out.' }), ta,
     h('p', { class: 'hint', text: 'In claude.ai, Download can be blocked: then use Copy.' })),
   [h('button', { type: 'button', class: 'btn', onclick: download }, 'Download'), h('button', { type: 'button', class: 'btn primary', onclick: copy }, 'Copy')]);
 }
@@ -4674,13 +4923,13 @@ function openKeys() {
   const M = MOD;
   const groups = [
     ['Tools', [['V R E Y N L P B T', 'Select, rectangle, ellipse, triangle, polygon, line, path, pencil, text'], ['Shift+drag', 'Square, circle, 45° line, keep the ratio'],
-      ['Enter, double-click', 'Finish a path; edit a text'], ['Esc', 'Cancel a drag, a path or a stroke']]],
-    ['Select', [['Click, Shift+click', 'Select, add to the selection'], ['Click the selection again', 'Rotate handles and rotation center (again: resize handles)'], ['Drag on the background', 'Select with a frame'], [M + '+A', 'Select all (of the current level)'], ['Esc', 'Clear the selection; in a group: go up and select the group']]],
+      ['Enter, double-click', 'Finish a path; edit a text'], ['Backspace (path)', 'Remove the last point of the path'], ['Esc', 'Cancel a drag, a path or a stroke']]],
+    ['Select', [['Click, Shift+click', 'Select, add to the selection'], ['Click the selection again', 'Rotate handles and rotation center (again: resize handles)'], ['Shift+drag a rotate handle', 'Rotate in steps of ' + ROT_SNAP_DEG + '°'], ['Drag on the background', 'Select with a frame'], [M + '+A', 'Select all (of the current level)'], ['Esc', 'Clear the selection; in a group: go up and select the group']]],
     ['Groups', [[M + '+G', 'Group the selection'], [M + '+Shift+G', 'Ungroup'], ['Double-click, Enter', 'Go into the group (a click then selects its items)'], ['Esc, click on an empty part', 'Go up one level; go to the top level'],
       ['Up, Down, Home, End (Layers)', 'Another row'], ['Right, Left (Layers)', 'Open, close a group row; first item, group around'], ['Enter, Space, F2 (Layers)', 'Select (Enter again: go into the group); rename']]],
-    ['Edit', [['Del, Backspace', 'Delete the selection'], [M + '+D', 'Duplicate'], [M + '+] [ (+Shift)', 'Forward, backward (front, back)'], ['Alt+Up, Alt+Down', 'Forward, backward (Alt+Left, Alt+Right move like the arrows)'], ['Drag a layer row', 'Change the stack order'], [M + '+Z, ' + M + '+Shift+Z', 'Undo, redo']]],
+    ['Edit', [['Del, Backspace', 'Delete the selection'], [M + '+D', 'Duplicate'], [M + '+] [ (+Shift)', 'Forward, backward (front, back)'], ['Alt+Up, Alt+Down', 'Forward, backward'], ['Drag a layer row', 'Change the stack order'], [M + '+Z', 'Undo'], [M + '+Shift+Z, ' + M + '+Y', 'Redo']]],
     ['Move and size', [['Drag, Shift+drag', 'Move; move on one axis'], ['Arrows, Shift+arrows', 'Move a small step, a large step (1 px, 10 px as a round value in the drawing unit)']]],
-    ['View', [['Space+drag, middle drag', 'Pan'], [M + '+wheel, ' + M + ' + / −', 'Zoom'], [M + '+0', 'Zoom 100 %'], ['G', 'Show or hide the grid'],
+    ['View', [['Space+drag, middle drag', 'Pan'], [M + '+wheel, ' + M + ' + / −', 'Zoom'], [M + '+0', 'Zoom 100%'], ['G', 'Show or hide the grid'],
       ['Drag from a ruler', 'New guide; drag it back onto the ruler to delete it'], ['Double-click a ruler, a guide', 'Guides panel; exact value'], ['?', 'This list']]],
     ['Comments', [['Comment (toolbar)', 'Comment mode: click an item, or drag over an area'], ['Esc', 'End comment mode'], [M + '+Enter', 'Add a comment, send a reply'], ['Click a pin, or Enter on a pin', 'Show the comment']]],
   ];
@@ -4698,6 +4947,7 @@ function onKey(ev) {
   if (ev.key === 'Escape' && drag && drag.kind === 'layer') { cancelLayerDrag(); return; }
   if (ev.key === 'Escape' && drag && drag.kind === 'marquee') { const d = drag; drag = null; endMarquee(d, ev, true); return; }
   if (ev.key === 'Escape' && drag && drag.kind === 'carea') { const d = drag; drag = null; endCommentArea(d, true); return; }
+  if (ev.key === 'Escape' && drag && drag.kind === 'draw') { cancelDraw(); return; }
   const t = ev.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
   const mod = ev.ctrlKey || ev.metaKey, k = ev.key;
@@ -4807,7 +5057,7 @@ function buildChrome() {
     const k = b.dataset.snap;
     if (k === 'none') for (const n of Object.keys(V.snap)) V.snap[n] = false; else V.snap[k] = b.checked;
   }));
-  $('#grid-size').addEventListener('change', ev => { const v = Number(ev.target.value); if (inLim(v, GRID_MIN_PX, SIZE_MAX_PX, D.unit)) setView(() => { V.grid_px = rnd(v * upx()); }); else ev.target.value = String(gridStep()); });
+  $('#grid-size').addEventListener('change', ev => { const v = Number(ev.target.value); if (inLim(v, GRID_MIN_PX, SIZE_MAX_PX, D.unit)) setView(() => { V.grid_px = rnd(v * upx()); }); else { ev.target.value = String(fmt(gridStep())); toast('Not done: the grid step must be a number ' + rangeText(lim(GRID_MIN_PX), lim(SIZE_MAX_PX), DEC_MAX[D.unit], D.unit) + '.'); } });
   $('#export-open').addEventListener('click', openExport);
   $('#keys-open').addEventListener('click', openKeys);
   $('#dlg-x').addEventListener('click', closeDlg);
@@ -4848,7 +5098,12 @@ function buildChrome() {
   new MutationObserver(drawRulers).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   new ResizeObserver(drawRulers).observe(scroll);
   scroll.addEventListener('wheel', ev => { if (ev.ctrlKey || ev.metaKey) { ev.preventDefault(); zoomStep(ev.deltaY < 0 ? 1 : -1); } }, { passive: false });
-  window.addEventListener('beforeunload', () => { if (saveTimer) { clearTimeout(saveTimer); save(); } });
+  // A due save starts at once when the page goes to the background (tab change, window closes, app switch): the browser
+  // can stop the page after that, and an async save in beforeunload can be lost. beforeunload stays as a last chance.
+  const saveNow = () => { if (saveTimer) { clearTimeout(saveTimer); save(); } };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
+  window.addEventListener('pagehide', saveNow);
+  window.addEventListener('beforeunload', saveNow);
 }
 
 async function start() {
@@ -4869,7 +5124,7 @@ async function start() {
       }
     }
     const raw = await store.get(DOC_PATH);
-    if (raw !== null) { const r = cleanDrawing(raw); D = r.drawing; if (r.view) V = r.view; problems = r.problems; lastWritten = JSON.stringify(D); if (isNum(raw.rev, 0, Number.MAX_SAFE_INTEGER)) rev = raw.rev; }
+    if (raw !== null) { const r = cleanDrawing(raw); D = r.drawing; keptRaw = r.kept; if (r.view) V = r.view; problems = r.problems; lastWritten = JSON.stringify(D); if (isNum(raw.rev, 0, Number.MAX_SAFE_INTEGER)) rev = raw.rev; }
     setStatus(raw === null ? 'New drawing.' : 'Loaded.');
   } catch (e) {
     readOnly = true;

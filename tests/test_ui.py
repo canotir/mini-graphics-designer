@@ -127,7 +127,7 @@ class Ui(PageTest):
 
     def test_size_label_in_inches(self):
         self.js("change(() => { setUnit('in'); D.items.push({id: 'a', type: 'rect', x: 1, y: 1, w: 0.5208333, h: 1, fill: '#000000', stroke: 'none', sw: 0, opacity: 1}); }); sel = ['a']; render()")
-        self.assertEqual(self.js("gOver.querySelector('text').textContent"), 'rect · 0.5208 × 1 in')
+        self.assertEqual(self.js("gOver.querySelector('text').textContent"), 'rect · 0.521 × 1 in')   # one format: at most 3 decimals in in
 
     def test_dialog_traps_tab(self):
         self.page.focus('#keys-open'); self.page.keyboard.press('Enter')

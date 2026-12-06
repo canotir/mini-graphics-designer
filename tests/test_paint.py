@@ -152,19 +152,19 @@ class Paint(PageTest):
         self.assertEqual(a.find(SVG + "rect[@clip-path]").get('stroke'), 'url(#a.stroke)')   # the gradient on the cut outline
         # The shadow offset stays on the page axes: the item turns by 20°, so the offset in its user space turns back by 20°.
         off = a.find('.//' + SVG + 'feOffset')
-        self.assertAlmostEqual(float(off.get('dx')), 5 * 0.9396926, places=4)
-        self.assertAlmostEqual(float(off.get('dy')), -5 * 0.3420201, places=4)
+        self.assertAlmostEqual(float(off.get('dx')), 5 * 0.9396926, places=3)   # the export keeps 4 significant digits (final review)
+        self.assertAlmostEqual(float(off.get('dy')), -5 * 0.3420201, places=3)
         self.assertEqual(root.find(SVG + "g[@id='b']/" + SVG + 'path').get('fill'), 'url(#b.fill)')   # M6b round triangle
         g = root.find(SVG + "g[@id='g']")
         self.assertIsNone(g.find(SVG + 'defs'))   # a group g has no defs child
         stops = g.findall('.//' + SVG + "linearGradient[@id='c.fill']/" + SVG + 'stop')
-        self.assertEqual([(s.get('offset'), s.get('stop-color'), s.get('stop-opacity')) for s in stops], [('0', '#ff0000', '0.50196078431373'), ('1', '#00ff00', None)])
+        self.assertEqual([(s.get('offset'), s.get('stop-color'), s.get('stop-opacity')) for s in stops], [('0', '#ff0000', '0.502'), ('1', '#00ff00', None)])   # 0x80 / 255, rounded to 4 significant digits in the export (final review)
         # Text: the gradient spans the text box (the browser box), not the anchor point.
         d = g.find('.//' + SVG + "linearGradient[@id='d.fill']")
         x1, x2 = float(d.get('x1')), float(d.get('x2'))
-        self.assertAlmostEqual(x1, self.js("shapeEls.get('d').getBBox().x"), places=3)
+        self.assertAlmostEqual(x1, self.js("shapeEls.get('d').getBBox().x"), delta=0.006)   # the export rounds to 2 decimals in px (final review)
         self.assertGreater(x2 - x1, 20)
-        self.assertAlmostEqual(float(self.js("document.getElementById('d.fill').getAttribute('x1')")), x1, places=3)   # the canvas too
+        self.assertAlmostEqual(float(self.js("document.getElementById('d.fill').getAttribute('x1')")), x1, delta=0.006)   # the canvas too
         self.assertLess(float(self.js("document.getElementById('d.fx').getAttribute('x')")), x1)
         # A horizontal line (a box with no height) still gets its gradient along the line.
         e = root.find('.//' + SVG + "linearGradient[@id='e.stroke']")

@@ -172,8 +172,13 @@ class Layers(LayerBase):
         self.assertEqual(self.order(), 'abcd')
         self.assertNotIn('Drag', self.page.locator('#pane-layers .hint').text_content())
 
-    def test_locked_item_can_be_dragged(self):
+    def test_locked_item_cannot_be_dragged(self):
+        # The lock rule (final review C1): a locked item keeps its stack place, also in Layers. Before, a row drag moved it.
         self.js("change(() => { byId('a').locked = true; })")
+        self.drag_row('a', 'd', 0.2)
+        self.assertEqual(self.order(), 'abcd')
+        self.assertIn('is locked', self.page.inner_text('#toast'))
+        self.js("change(() => { delete byId('a').locked; })")
         self.drag_row('a', 'd', 0.2)
         self.assertEqual(self.order(), 'bcda')
 

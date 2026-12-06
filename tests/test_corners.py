@@ -4,7 +4,7 @@ import unittest
 import xml.etree.ElementTree as ET
 
 from helpers import PageTest
-from test_outline import OLD_ITEMS, OLD_EXPORT, RED, BLUE, WHITE, SVG, png_pixels
+from test_outline import OLD_ITEMS, OLD_EXPORT_FILE, RED, BLUE, WHITE, SVG, png_pixels
 
 PAINT = "fill: '#0000ff', stroke: '#ff0000', opacity: 1"
 MARGIN = 2.5   # a probe stays this far (drawing units = px at zoom 1) from each edge: no antialiased pixels
@@ -442,15 +442,16 @@ class Corners(PageTest):
             cv = self.js("[...document.querySelector('#art g[data-id=%s]').firstChild.querySelectorAll('path')].map(e => e.getAttribute('d'))"
                          " .concat(document.querySelector('#art g[data-id=%s]').firstChild.tagName === 'path' ? [document.querySelector('#art g[data-id=%s]').firstChild.getAttribute('d')] : [])" % (id_, id_, id_))
             self.assertTrue(ex, id_)
+            cv = self.js("%s.map(d => d.replace(DEC_NUM_RE, m => String(exportNum(Number(m), D.unit))))" % cv)   # the export rounds its numbers (final review)
             self.assertEqual(sorted(ex), sorted(cv), id_)
         self.assertEqual(root.find(SVG + "path[@id='p']").get('stroke-linecap'), 'round')
 
     def test_old_drawings_export_as_before(self):
         self.js("D = cleanDrawing({ w: 800, h: 600, bg: null, items: %s }).drawing; render()" % OLD_ITEMS)
-        self.assertEqual(self.js('exportSvg(D)'), OLD_EXPORT)
+        self.assertEqual(self.js('exportSvg(D)'), OLD_EXPORT_FILE)
         # rx 0 and smooth false change nothing.
         self.js("(() => { D = cleanDrawing({ w: 800, h: 600, bg: null, items: %s.map(it => ['triangle', 'polygon', 'path'].includes(it.type) ? { ...it, rx: 0, ...(it.type === 'path' ? { smooth: false } : {}) } : it) }).drawing; render(); })()" % OLD_ITEMS)
-        self.assertEqual(self.js('exportSvg(D)'), OLD_EXPORT)
+        self.assertEqual(self.js('exportSvg(D)'), OLD_EXPORT_FILE)
 
     def test_validation(self):
         r = self.clean(

@@ -93,7 +93,7 @@ class Units(PageTest):
         self.assertEqual((root.get('width'), root.get('height'), root.get('viewBox')), ('2000mm', '1000mm', '0 0 2 1'))
         self.js("change(() => { setUnit('ft'); })")
         root = ET.fromstring(self.js('exportSvg(D)'))
-        self.assertAlmostEqual(float(root.get('width')[:-2]), 2000 / MM_PER_IN, places=6)
+        self.assertAlmostEqual(float(root.get('width')[:-2]), 2000 / MM_PER_IN, places=2)   # the export rounds its numbers (final review)
         self.assertTrue(root.get('width').endswith('in'))
 
     def test_defaults_in_mm_are_round(self):
@@ -119,9 +119,11 @@ class Units(PageTest):
         self.assertEqual(self.js('gridStep()'), 10)
         self.drawing_field('Unit').select_option('mm')
         self.assertEqual(self.js('gridStep()'), 2)   # 10 px = 2.6 mm, made round
-        self.page.keyboard.press('Control+z')   # the grid is a view setting: undo keeps 2 mm
+        self.page.keyboard.press('Control+z')   # the grid is a view setting, but undo of a unit change sets the round step again (C12)
         self.assertEqual(self.js('D.unit'), 'px')
-        self.assertAlmostEqual(self.js('gridStep()'), 2 * 96 / MM_PER_IN, places=9)
+        self.assertEqual(self.js('gridStep()'), 10)
+        self.page.keyboard.press('Control+Shift+z')
+        self.assertEqual(self.js('gridStep()'), 2)
 
     def test_large_drawing_fits(self):
         self.js("change(() => { setUnit('m'); D.w = 100; D.h = 50; }); zoomFit()")
