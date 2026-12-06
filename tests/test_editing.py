@@ -61,7 +61,7 @@ class Editing(PageTest):
         svg = self.js('exportSvg(D)')
         root = ET.fromstring(svg)
         self.assertEqual(root.tag, '{http://www.w3.org/2000/svg}svg')
-        self.assertEqual(len(root), 6)   # background and 5 items
+        self.assertEqual(len(root), 1 + self.js('D.items.length'))   # background and the top-level items
 
     def test_save_to_local_storage(self):
         self.page.keyboard.press('r')

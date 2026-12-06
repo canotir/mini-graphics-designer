@@ -8,8 +8,8 @@ The page (`skill/mini-graphics/assets/index.html`) uses no outside code, fonts o
 
 | Name | Version | License | Use |
 |---|---|---|---|
-| Playwright for Python | 1.63.0 | Apache-2.0 | Headless browser tests in `tests/` |
-| Chromium (installed by Playwright) | as Playwright 1.63.0 installs it | BSD-3-Clause and others (Chromium licenses) | Browser for the tests |
+| Playwright for Python | 1.63.0 | Apache-2.0 | Headless browser tests in `tests/` and the README screenshots (`docs/make_screenshots.py`) |
+| Chromium (installed by Playwright) | as Playwright 1.63.0 installs it | BSD-3-Clause and others (Chromium licenses) | Browser for the tests and the screenshots |
 
 ## Code taken from other packages of the owner
 

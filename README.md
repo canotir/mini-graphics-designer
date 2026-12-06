@@ -4,6 +4,23 @@
 
 A vector graphics editor in one HTML file. It runs as a claude.ai artifact with a project database, like Mini UI Designer, Mini Code and mini-spice. Package name: `mini-graphics`. Status: **0.1.0-dev, first draft**. Not released.
 
+## Screenshots
+
+> AI-generated images: Claude made these screenshots with a script, of a page that Claude (AI) made. They show the built-in sample drawing ("Load sample drawing" in Inspect on an empty drawing).
+
+| | |
+|---|---|
+| ![The sample poster on an A4 landscape page in mm, with guides, in the light theme](docs/screenshots/overview-light.png) | ![The same view in the dark theme](docs/screenshots/overview-dark.png) |
+| **Overview, light.** The sample poster: A4 landscape in mm with the ratio √2, guides, gradients, glow, a drop shadow. | **Overview, dark.** The editor follows the dark system setting; the drawing keeps its colors. |
+| ![The turned badge selected, with round rotate handles and the rotation center](docs/screenshots/rotate-mode.png) | ![The Comments tab with two comments and their pins on the canvas](docs/screenshots/comments.png) |
+| **Rotate mode.** A second click on the selected badge shows the rotate handles and the rotation center. | **Comments.** A comment on an item and a comment on an area, with their pins. |
+| ![The Layers tree with the open groups Lighthouse and Lamp room](docs/screenshots/layers.png) | ![The Guides tab with three vertical guides and one horizontal guide](docs/screenshots/guides.png) |
+| **Layers.** The lamp in the nested group Lighthouse › Lamp room; the level bar shows where the user is. | **Guides.** The guide lines of the drawing, with position and color. |
+| ![The Inspector of the sky with the linear gradient and its stop editor](docs/screenshots/inspector-gradient.png) | |
+| **Inspector, gradient.** The linear gradient of the sky with its color stops. | |
+
+To make the screenshots again (Playwright, as for the tests): `python3 docs/make_screenshots.py`. The script opens the page from `file://` in a new browser profile (localStorage mode), loads the sample, adds two comments through the functions of the page, and writes the PNG files to `docs/screenshots/` (1440 × 900).
+
 ## Objective
 
 Approved by the owner on 2026-12-05.

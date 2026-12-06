@@ -1038,14 +1038,74 @@ function defaultsFor(type, unit = D.unit) {
   return { fill: SHAPE_FILL, stroke: 'none', sw: 0 };
 }
 
+// The built-in sample: a poster that shows the features of the page (all item types, corner radius, smooth and open
+// paths, a path with a hole, nested groups, outline positions and joins, opacities, gradients, glow, shadow, a turn,
+// guides, a paper size with a unit and a ratio). The README screenshots use it.
+const SAMPLE_RING_POINTS = 36;   // points on each circle of the lifebuoy: the circle looks round at poster size
+const SAMPLE_STAR_TIPS = 5;      // tips of each star
+const SAMPLE_STAR_INNER = 0.42;  // inner radius of a star as a part of its outer radius: slim tips that show the spiked joins
 function sampleDrawing() {
-  return { unit: 'px', ratio: '4:3', w: 800, h: 600, bg: '#f7f3ea', items: [
-    { id: 'sky', type: 'rect', name: 'Sky', x: 40, y: 40, w: 720, h: 360, rx: 24, fill: '#a7d3f2', stroke: 'none', sw: 0, opacity: 1 },
-    { id: 'sun', type: 'ellipse', name: 'Sun', x: 560, y: 80, w: 120, h: 120, fill: '#f9a825', stroke: '#ef6c00', sw: 4, opacity: 1 },
-    { id: 'hill', type: 'path', name: 'Hills', pts: [[40, 400], [40, 300], [220, 220], [400, 310], [560, 250], [760, 330], [760, 400]], closed: true, fill: '#2e7d32', stroke: 'none', sw: 0, opacity: 1 },
-    { id: 'ground', type: 'line', name: 'Horizon', x1: 40, y1: 400, x2: 760, y2: 400, fill: 'none', stroke: '#1f2328', sw: 3, opacity: 1 },
-    { id: 'title', type: 'text', name: 'Title', x: 400, y: 500, text: 'Mini Graphics Designer', size: 40, font: 'sans', weight: 'bold', anchor: 'middle', fill: '#1f2328', stroke: 'none', sw: 0, opacity: 1 },
-  ] };
+  const navy = '#1b2a4e', cream = '#f8f4ec', red = '#d62839';
+  // A circle as a ring of points. dir -1 turns the other way (a hole, as Combine writes it).
+  const circle = (cx, cy, r, dir) => Array.from({ length: SAMPLE_RING_POINTS }, (_, i) => {
+    const a = dir * 2 * Math.PI * i / SAMPLE_RING_POINTS;
+    return [+(cx + r * Math.cos(a)).toFixed(2), +(cy + r * Math.sin(a)).toFixed(2)];
+  });
+  // A star with spiked (miter) corners.
+  const star = (id, cx, cy, r) => ({ id, type: 'path', name: 'Star ' + id.slice(-1), closed: true, join: 'miter', fill: '#fff6d5', stroke: '#fff6d5', sw: 0.3, opacity: 1,
+    pts: Array.from({ length: 2 * SAMPLE_STAR_TIPS }, (_, i) => {
+      const a = Math.PI * i / SAMPLE_STAR_TIPS - Math.PI / 2, d = i % 2 ? r * SAMPLE_STAR_INNER : r;
+      return [+(cx + d * Math.cos(a)).toFixed(2), +(cy + d * Math.sin(a)).toFixed(2)];
+    }) });
+  // A gull: an open path with sharp points (no smooth curve), round joins.
+  const gull = (id, x, y, s) => ({ id, type: 'path', name: 'Gull ' + id.slice(-1), closed: false, fill: 'none', stroke: navy, sw: 0.7, opacity: 1,
+    pts: [[x, y], [x + 4 * s, y - 2.6 * s], [x + 7 * s, y + 0.4 * s], [x + 10 * s, y - 2.6 * s], [x + 14 * s, y]] });
+  const wave = (id, pts) => ({ id, type: 'path', name: 'Wave ' + id.slice(-1), pts, closed: false, smooth: true, fill: 'none', stroke: '#a9c4ea', sw: 0.8, stroke_op: 0.6, opacity: 1 });
+  const glint = (id, y, half) => ({ id, type: 'line', name: 'Glint ' + id.slice(-1), x1: 200 - half, y1: y, x2: 200 + half, y2: y, fill: 'none', stroke: '#ffc98a', sw: 1, stroke_op: 0.8, opacity: 1 });
+  return { unit: 'mm', ratio: 'A', w: 297, h: 210, bg: '#efe6d6',
+    guides: { x: [{ pos: 22, color: 'green' }, { pos: 148.5, color: 'cyan' }, { pos: 275, color: 'green' }], y: [{ pos: 135, color: 'magenta' }] },
+    items: [
+      { id: 'sky', type: 'rect', name: 'Sky', x: 10, y: 10, w: 277, h: 125, stroke: 'none', sw: 0, opacity: 1,
+        fill: { type: 'linear', angle: 90, stops: [{ at: 0, color: '#16213f' }, { at: 0.45, color: '#5a3f7d' }, { at: 0.8, color: '#e9825a' }, { at: 1, color: '#ffd59e' }] } },
+      { id: 'stars', type: 'group', name: 'Stars', items: [star('star1', 128, 26, 2.6), star('star2', 236, 24, 3.2), star('star3', 266, 46, 2.2)] },
+      { id: 'sun', type: 'ellipse', name: 'Sun', x: 172, y: 92, w: 56, h: 56, stroke: '#ffe2a8', sw: 0.8, opacity: 1,
+        fill: { type: 'radial', cx: 0.5, cy: 0.45, r: 0.55, stops: [{ at: 0, color: '#fff5cc' }, { at: 0.55, color: '#ffbe5c' }, { at: 1, color: '#f0743e' }] },
+        fx: { glow: { color: '#ffb35c', blur: 5 } } },
+      { id: 'gulls', type: 'group', name: 'Gulls', items: [gull('gull1', 222, 70, 1), gull('gull2', 238, 62, 0.8), gull('gull3', 250, 76, 0.65)] },
+      { id: 'sea', type: 'rect', name: 'Sea', x: 10, y: 135, w: 277, h: 65, stroke: 'none', sw: 0, opacity: 1,
+        fill: { type: 'linear', angle: 90, stops: [{ at: 0, color: '#3d5f95' }, { at: 1, color: '#101b33' }] } },
+      { id: 'horizon', type: 'line', name: 'Horizon', x1: 10, y1: 135, x2: 287, y2: 135, fill: 'none', stroke: '#ffd59e', sw: 0.4, stroke_op: 0.8, opacity: 1 },
+      { id: 'reflection', type: 'group', name: 'Sun reflection', items: [glint('glint1', 139, 15), glint('glint2', 144, 10), glint('glint3', 149, 6), glint('glint4', 154, 3)] },
+      { id: 'waves', type: 'group', name: 'Waves', items: [
+        wave('wave1', [[28, 152], [40, 149.5], [52, 152], [64, 149.5], [76, 152]]),
+        wave('wave2', [[120, 160], [130, 157.5], [140, 160], [150, 157.5], [160, 160], [170, 157.5]]),
+        wave('wave3', [[226, 147], [238, 144.5], [250, 147], [262, 144.5]]) ] },
+      { id: 'island', type: 'path', name: 'Island', closed: true, rx: 3, fill: '#1b2433', stroke: 'none', sw: 0, opacity: 1,
+        pts: [[20, 137], [32, 120], [48, 110], [64, 104], [80, 104], [96, 112], [110, 126], [122, 137]] },
+      { id: 'lighthouse', type: 'group', name: 'Lighthouse', items: [
+        { id: 'tower', type: 'path', name: 'Tower', closed: true, stroke: navy, sw: 0.4, opacity: 1, pts: [[64, 106], [76, 106], [74, 63], [66, 63]],
+          fill: { type: 'linear', angle: 90, stops: [{ at: 0, color: red }, { at: 0.25, color: red }, { at: 0.25, color: cream }, { at: 0.5, color: cream },
+            { at: 0.5, color: red }, { at: 0.75, color: red }, { at: 0.75, color: cream }, { at: 1, color: cream }] } },
+        { id: 'door', type: 'rect', name: 'Door', x: 68.5, y: 99, w: 3, h: 7, rx: 1.5, fill: navy, stroke: 'none', sw: 0, opacity: 1 },
+        { id: 'lamproom', type: 'group', name: 'Lamp room', items: [
+          { id: 'beamleft', type: 'path', name: 'Beam left', closed: true, pts: [[69, 54], [12, 45], [12, 61], [69, 56]], fill: '#fff2b3', fill_op: 0.3, stroke: 'none', sw: 0, opacity: 1 },
+          { id: 'beamright', type: 'path', name: 'Beam right', closed: true, pts: [[71, 54], [165, 38], [165, 64], [71, 56]], fill: '#fff2b3', fill_op: 0.3, stroke: 'none', sw: 0, opacity: 1 },
+          { id: 'gallery', type: 'rect', name: 'Gallery', x: 63, y: 60, w: 14, h: 3, fill: navy, stroke: 'none', sw: 0, opacity: 1 },
+          { id: 'lamp', type: 'polygon', name: 'Lamp', n: 8, x: 65.5, y: 50.5, w: 9, h: 9, fill: '#ffe9a8', stroke: navy, sw: 0.5, opacity: 1,
+            fx: { glow: { color: '#ffe08a', blur: 3 } } },
+          { id: 'roof', type: 'triangle', name: 'Roof', x: 64, y: 43, w: 12, h: 8, rx: 1, fill: navy, stroke: 'none', sw: 0, opacity: 1 } ] } ] },
+      { id: 'lifebuoy', type: 'path', name: 'Lifebuoy', closed: true, pts: circle(252, 166, 10, 1), rings: [circle(252, 166, 5.5, -1)],
+        fill: '#e63946', stroke: cream, sw: 1, align: 'outside', opacity: 1 },
+      { id: 'title', type: 'text', name: 'Title', x: 148.5, y: 182, text: 'LIGHTHOUSE POINT', size: 15, font: 'serif', weight: 'bold', anchor: 'middle',
+        fill: cream, stroke: 'none', sw: 0, opacity: 1, fx: { shadow: { dx: 0.8, dy: 0.8, blur: 0.6, color: '#0b1220aa' } } },
+      { id: 'subtitle', type: 'text', name: 'Subtitle', x: 148.5, y: 191, text: 'A4 landscape · 297 × 210 mm', size: 4, font: 'mono', weight: 'normal', anchor: 'middle',
+        fill: '#a9c4ea', stroke: 'none', sw: 0, opacity: 1 },
+      { id: 'badge', type: 'rect', name: 'Badge', x: 24, y: 22, w: 44, h: 13, rx: 3, rot: -8, fill: '#f2c14e', stroke: navy, sw: 0.6, opacity: 1,
+        fx: { shadow: { dx: 0.8, dy: 1.2, blur: 0.8, color: '#00000055' } } },
+      { id: 'badgetext', type: 'text', name: 'Badge text', x: 46, y: 30.4, text: 'EST. 1886', size: 5, font: 'mono', weight: 'bold', anchor: 'middle', rot: -8,
+        fill: navy, stroke: 'none', sw: 0, opacity: 1 },
+      { id: 'frame', type: 'rect', name: 'Frame', x: 10, y: 10, w: 277, h: 190, fill: 'none', stroke: navy, sw: 1.5, align: 'inside', opacity: 1 },
+    ] };
 }
 
 // ================================================================ geometry
